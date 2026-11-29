@@ -16,9 +16,9 @@ from extractors import (  # noqa: F401
 )
 
 # Webots environments config
-n_map = 1
-n_simulations = 4
-n_vehicles = 4
+n_map = 4
+n_simulations = 5
+n_vehicles = 5
 n_stupid_vehicles = 0
 n_actions_steering = 16
 n_actions_speed = 16
@@ -45,7 +45,7 @@ camera_refresh_rate_divider = 4  # the camera is refreshed every sensorTime / ca
 # Training config
 device = "cuda" if is_available() else "cpu"
 save_dir = Path("~/.cache/autotech").expanduser()
-total_timesteps = 500_000
+total_timesteps = 1_000_000
 ppo_args: Dict[str, Any] = dict(
     n_steps=1024,
     n_epochs=10,
@@ -63,7 +63,7 @@ ppo_args: Dict[str, Any] = dict(
 
 # Common extractor shared between the policy and value networks
 # (cf: https://stable-baselines3.readthedocs.io/en/master/guide/custom_policy.html)
-ExtractorClass = CameraOnlyExtractor  # CNN1DExtractor, CNN1DResNetExtractor, CNN1DResNetNoCamExtractor, DAVE2Extractor, CameraOnlyExtractor, TemporalResNetExtractor
+ExtractorClass = DAVE2Extractor  # CNN1DExtractor, CNN1DResNetExtractor, CNN1DResNetNoCamExtractor, DAVE2Extractor, CameraOnlyExtractor, TemporalResNetExtractor
 context_size = getattr(ExtractorClass, "context_size", 1)
 lidar_horizontal_resolution = ExtractorClass.lidar_horizontal_resolution
 camera_horizontal_resolution = ExtractorClass.camera_horizontal_resolution

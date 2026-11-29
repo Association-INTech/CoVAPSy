@@ -233,3 +233,40 @@ class VehicleEnv(gym.Env):
             [self.context[:, 1:, :], frame[:, None, :]], axis=1
         )
         return self.context
+    
+    def close(self):
+        """Close Webots, communication pipes and remove FIFO files."""
+    
+        # Terminate Webots if this environment launched it
+        if self.proc is not None and self.proc.poll() is None:
+            self.proc.terminate()
+    
+            try:
+                self.proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait()
+    
+        # Close communication pipes
+        if hasattr(self, "fifo_w"):
+            self.fifo_w.close()
+    
+        if hasattr(self, "fifo_r"):
+            self.fifo_r.close()
+    
+        # Remove FIFO files
+        pipe_paths = [
+            f"/tmp/autotech/{self.simulation_rank}_{self.vehicle_rank}toserver.pipe",
+            f"/tmp/autotech/serverto{self.simulation_rank}_{self.vehicle_rank}.pipe",
+            f"/tmp/autotech/{self.simulation_rank}_{self.vehicle_rank}tosupervisor.pipe",
+        ]
+    
+        for pipe_path in pipe_paths:
+            try:
+                os.unlink(pipe_path)
+            except FileNotFoundError:
+                pass
+            
+        # Close log handler
+        self.log.removeHandler(self.handler)
+        self.handler.close()
