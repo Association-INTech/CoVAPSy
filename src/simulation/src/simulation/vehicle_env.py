@@ -44,6 +44,7 @@ class VehicleEnv(gym.Env):
         super().__init__()
         self.simulation_rank = simulation_rank
         self.vehicle_rank = vehicle_rank
+        self.proc = None
 
         self.max_steps = max_steps
         self.episode_steps = 0
@@ -103,7 +104,7 @@ class VehicleEnv(gym.Env):
 
         #  --mode=fast --minimize --no-rendering --batch --stdout
         if vehicle_rank == 0:
-            proc = subprocess.Popen(
+            self.proc = subprocess.Popen(
                 [
                     "webots",
                     f"{webots_path}/worlds/piste{simulation_rank % c.n_map}.wbt",
@@ -115,7 +116,7 @@ class VehicleEnv(gym.Env):
             )
 
             with open("/tmp/autotech/simulationranks", "a") as f:
-                f.write(f"{proc.pid} {simulation_rank}_{vehicle_rank}\n")
+                f.write(f"{self.proc.pid} {simulation_rank}_{vehicle_rank}\n")
 
         self.log.debug("Connection to the vehicle")
         self.fifo_w = open(

@@ -17,8 +17,8 @@ from extractors import (  # noqa: F401
 
 # Webots environments config
 n_map = 4
-n_simulations = 4
-n_vehicles = 2
+n_simulations = 5
+n_vehicles = 5
 n_stupid_vehicles = 0
 n_actions_steering = 16
 n_actions_speed = 16
@@ -47,16 +47,16 @@ device = "cuda" if is_available() else "cpu"
 save_dir = Path("~/.cache/autotech").expanduser()
 total_timesteps = 500_000
 ppo_args: Dict[str, Any] = dict(
-    n_steps=256,
+    n_steps=2**10,
     n_epochs=4,
-    batch_size=64,
-    learning_rate=1e-3,
-    gamma=0.99,
+    batch_size=2**5,
+    learning_rate=7.239904840471984e-05,
+    gamma=1- 0.004492404390159105,
     verbose=1,
     normalize_advantage=True,
     device=device,
-    ent_coef=0.02,
-    clip_range=0.15,
+    ent_coef=0.0001735993674923954,
+    clip_range=0.17747378510375375,
 )
 
 

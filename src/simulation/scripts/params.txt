@@ -1,0 +1,12 @@
+Best trial:
+  Value:  33.208333333333336
+  Params: 
+    n_steps_pow: 6
+    one_minus_gamma: 0.004492404390159105
+    learning_rate: 7.239904840471984e-05
+    ent_coef: 0.0001735993674923954
+    n_epochs: 4
+    batch_size_pow: 5
+    clip_range: 0.17747378510375375
+  User attrs:
+    n_steps: 64

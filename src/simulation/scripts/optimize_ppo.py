@@ -20,14 +20,17 @@ os.environ["__GLX_VENDOR_LIBRARY_NAME"] = "nvidia"
 os.environ["__NV_PRIME_RENDER_OFFLOAD"] = "1"
 
 MAX_STEPS = 2000  # maximum number of steps per episode
+TRIAL_TIMESTEPS = 1_000_000
+N_TRIALS = 40
+TPE_STARTUP_TRIALS = 10
 N_TRAIN_ENVS = c.n_vehicles * c.n_simulations
 N_EVALS = 10
-EVAL_FREQ = max(c.total_timesteps // N_EVALS // N_TRAIN_ENVS, 1)
+EVAL_FREQ = max(TRIAL_TIMESTEPS // N_EVALS // N_TRAIN_ENVS, 1)
 
 def sample_ppo_params(trial: optuna.Trial) -> dict[str, Any]:
     """Sampler for PPO hyperparameters."""
     # Refine the search around the best result from the first short run.
-    n_steps_pow = trial.suggest_int("n_steps_pow", 6, 8)
+    n_steps_pow = trial.suggest_int("n_steps_pow", 4, 10)
     gamma = gamma = 1 - trial.suggest_float("one_minus_gamma", 1e-3, 8e-3, log=True)
     learning_rate = trial.suggest_float("learning_rate", 5e-5, 2.5e-4, log=True)
     ent_coef = trial.suggest_float("ent_coef", 1e-6, 5e-4, log=True)
@@ -137,7 +140,7 @@ def optimize_ppo(trial: optuna.Trial) -> float:
         )
 
         model.learn(
-            total_timesteps=c.total_timesteps,
+            total_timesteps=TRIAL_TIMESTEPS,
             callback=eval_callback,
             progress_bar=True,
         )
@@ -151,8 +154,12 @@ def optimize_ppo(trial: optuna.Trial) -> float:
         return float(np.mean(eval_callback.recent_rewards[-3:]))
 
     finally:
-        os.system('if [ -n "$(ls /tmp/autotech)" ]; then rm /tmp/autotech/*; fi')
-        os.system('pkill -9 webots')
+        try:
+            if eval_envs is not None:
+                eval_envs.close()
+        finally:
+            if vec_envs is not None:
+                vec_envs.close()
 
 
 if __name__ == "__main__":
@@ -164,10 +171,12 @@ if __name__ == "__main__":
 
     torch.set_num_threads(1)  # Avoid multithreading issues with PyTorch
 
-    sampler = optuna.samplers.TPESampler(n_startup_trials=5, multivariate=True)
+    sampler = optuna.samplers.TPESampler(
+        n_startup_trials=TPE_STARTUP_TRIALS, multivariate=True
+    )
     pruner = optuna.pruners.MedianPruner(
-        n_startup_trials=5,
-        n_warmup_steps=2,
+        n_startup_trials=TPE_STARTUP_TRIALS,
+        n_warmup_steps=3,
         interval_steps=1,
     )
 
@@ -179,7 +188,7 @@ if __name__ == "__main__":
     )
 
     try:
-        study.optimize(optimize_ppo, n_trials=10, timeout=3600)
+        study.optimize(optimize_ppo, n_trials=N_TRIALS)
     except KeyboardInterrupt:
         print("Optimization interrupted by user.")
 
