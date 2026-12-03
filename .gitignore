@@ -227,3 +227,6 @@ Debug_Wayfinding
 .venv
 checkpoints
 *.wbproj
+
+# webots generated maps (generation.py)
+src/simulation/src/webots/worlds/generated_*

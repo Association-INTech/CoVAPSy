@@ -104,10 +104,20 @@ class VehicleEnv(gym.Env):
 
         #  --mode=fast --minimize --no-rendering --batch --stdout
         if vehicle_rank == 0:
+            if c.use_generated_map:
+                # génération d'une piste (seed aléatoire si c.map_seed est None)
+                from .generation import create_world_wbt
+
+                world_path = f"{webots_path}/worlds/generated_{simulation_rank}.wbt"
+                seed = create_world_wbt(world_path, c.map_seed,c.complexity,c.size)
+                print(f"[simulation {simulation_rank}] map seed = {seed}")
+            else:
+                world_path = f"{webots_path}/worlds/piste{simulation_rank % c.n_map}.wbt"
+
             self.proc = subprocess.Popen(
                 [
                     "webots",
-                    f"{webots_path}/worlds/piste{simulation_rank % c.n_map}.wbt",
+                    world_path,
                     "--mode=fast",
                     "--minimize",
                     "--batch",

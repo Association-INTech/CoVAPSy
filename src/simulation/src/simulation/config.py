@@ -16,8 +16,11 @@ from extractors import (  # noqa: F401
 )
 
 # Webots environments config
+use_generated_map = True 
+map_seed = None  # None: random seed
+complexity,size = 4, 2  # compexity: higher = more turns, size: higher = basically more floor space occupied. Recommended: (4,2)
 n_map = 4
-n_simulations = 5
+n_simulations = 4
 n_vehicles = 5
 n_stupid_vehicles = 0
 n_actions_steering = 16
