@@ -17,8 +17,8 @@ from extractors import (  # noqa: F401
 
 # Webots environments config
 n_map = 4
-n_simulations = 5
-n_vehicles = 5
+n_simulations = 4
+n_vehicles = 2
 n_stupid_vehicles = 0
 n_actions_steering = 16
 n_actions_speed = 16
@@ -45,18 +45,18 @@ camera_refresh_rate_divider = 4  # the camera is refreshed every sensorTime / ca
 # Training config
 device = "cuda" if is_available() else "cpu"
 save_dir = Path("~/.cache/autotech").expanduser()
-total_timesteps = 1_000_000
+total_timesteps = 500_000
 ppo_args: Dict[str, Any] = dict(
-    n_steps=1024,
-    n_epochs=10,
-    batch_size=256,
+    n_steps=256,
+    n_epochs=4,
+    batch_size=64,
     learning_rate=1e-3,
     gamma=0.99,
     verbose=1,
     normalize_advantage=True,
     device=device,
-    #entropy_coef=0.02,
-    #clip_range=0.15,
+    ent_coef=0.02,
+    clip_range=0.15,
 )
 
 

@@ -6,6 +6,7 @@ from typing import Any
 import gymnasium
 import optuna
 import torch
+import numpy as np
 
 from stable_baselines3 import PPO
 from stable_baselines3.common.callbacks import EvalCallback
@@ -18,19 +19,23 @@ from simulation import config as c
 os.environ["__GLX_VENDOR_LIBRARY_NAME"] = "nvidia"
 os.environ["__NV_PRIME_RENDER_OFFLOAD"] = "1"
 
+MAX_STEPS = 2000  # maximum number of steps per episode
+N_TRAIN_ENVS = c.n_vehicles * c.n_simulations
+N_EVALS = 10
+EVAL_FREQ = max(c.total_timesteps // N_EVALS // N_TRAIN_ENVS, 1)
 
 def sample_ppo_params(trial: optuna.Trial) -> dict[str, Any]:
     """Sampler for PPO hyperparameters."""
-    # From 2**5=32 to 2**12=4096
-    n_steps_pow = trial.suggest_int("n_steps_pow", 5, 12)
-    gamma = trial.suggest_float("gamma", 0.97, 0.9999)
-    learning_rate = trial.suggest_float("learning_rate", 3e-5, 3e-3, log=True)
-    ent_coef = trial.suggest_float("ent_coef", 0.000001, 0.2, log=True)
-    n_epochs = trial.suggest_int("n_epochs", 3, 20)
-    batch_size_pow = trial.suggest_int("batch_size_pow", 5, 10)
-    clip_range = trial.suggest_float("clip_range", 0.1, 0.3)
+    # Refine the search around the best result from the first short run.
+    n_steps_pow = trial.suggest_int("n_steps_pow", 6, 8)
+    gamma = gamma = 1 - trial.suggest_float("one_minus_gamma", 1e-3, 8e-3, log=True)
+    learning_rate = trial.suggest_float("learning_rate", 5e-5, 2.5e-4, log=True)
+    ent_coef = trial.suggest_float("ent_coef", 1e-6, 5e-4, log=True)
+    n_epochs = trial.suggest_int("n_epochs", 2, 4)
+    batch_size_pow = trial.suggest_int("batch_size_pow", 5, 7)
+    clip_range = trial.suggest_float("clip_range", 0.12, 0.2)
 
-    batch_size = 2**batch_size_pow
+    batch_size = 2**min(batch_size_pow,n_steps_pow)
     n_steps = 2**n_steps_pow
 
     # Display true values
@@ -55,9 +60,10 @@ class TrialEvalCallback(EvalCallback):
         eval_env: gymnasium.Env,
         trial: optuna.Trial,
         n_eval_episodes: int = 5,
-        eval_freq: int = 10000,
+        eval_freq: int = EVAL_FREQ,
         deterministic: bool = True,
         verbose: int = 0,
+        recent_rewards: list[float] = []
     ):
         super().__init__(
             eval_env=eval_env,
@@ -69,10 +75,12 @@ class TrialEvalCallback(EvalCallback):
         self.trial = trial
         self.eval_idx = 0
         self.is_pruned = False
+        self.recent_rewards = recent_rewards
 
     def _on_step(self) -> bool:
         if self.eval_freq > 0 and self.n_calls % self.eval_freq == 0:
             continue_training = super()._on_step()
+            self.recent_rewards.append(float(self.last_mean_reward))
             self.eval_idx += 1
             self.trial.report(self.last_mean_reward, self.eval_idx)
 
@@ -101,7 +109,7 @@ def optimize_ppo(trial: optuna.Trial) -> float:
         # Create training environments
         vec_envs = SubprocVecEnv(
             [
-                lambda sr=simulation_rank, vr=vehicle_rank: VehicleEnv(sr, vr)
+                lambda sr=simulation_rank, vr=vehicle_rank, ms=MAX_STEPS: VehicleEnv(sr, vr, ms)
                 for vehicle_rank in range(c.n_vehicles)
                 for simulation_rank in range(c.n_simulations)
             ]
@@ -113,7 +121,7 @@ def optimize_ppo(trial: optuna.Trial) -> float:
         # Create the evaluation environment
         eval_envs = SubprocVecEnv(
             [
-                lambda sr=simulation_rank, vr=vehicle_rank: VehicleEnv(sr, vr)
+                lambda sr=simulation_rank, vr=vehicle_rank, ms=MAX_STEPS: VehicleEnv(sr, vr, ms)
                 for vehicle_rank in range(c.n_vehicles)
                 for simulation_rank in range(c.n_simulations, 2 * c.n_simulations)
             ]
@@ -122,8 +130,8 @@ def optimize_ppo(trial: optuna.Trial) -> float:
         eval_callback = TrialEvalCallback(
             eval_env=eval_envs,
             trial=trial,
-            n_eval_episodes=5,
-            eval_freq=10000,
+            n_eval_episodes=c.n_vehicles * c.n_simulations,
+            eval_freq=EVAL_FREQ,
             deterministic=True,
             verbose=0,
         )
@@ -137,7 +145,10 @@ def optimize_ppo(trial: optuna.Trial) -> float:
         if eval_callback.is_pruned:
             raise optuna.exceptions.TrialPruned()
 
-        return eval_callback.last_mean_reward
+        if len(eval_callback.recent_rewards) < 3:
+            raise optuna.exceptions.TrialPruned()
+
+        return float(np.mean(eval_callback.recent_rewards[-3:]))
 
     finally:
         os.system('if [ -n "$(ls /tmp/autotech)" ]; then rm /tmp/autotech/*; fi')
@@ -153,10 +164,10 @@ if __name__ == "__main__":
 
     torch.set_num_threads(1)  # Avoid multithreading issues with PyTorch
 
-    sampler = optuna.samplers.TPESampler(n_startup_trials=10, multivariate=True)
+    sampler = optuna.samplers.TPESampler(n_startup_trials=5, multivariate=True)
     pruner = optuna.pruners.MedianPruner(
         n_startup_trials=5,
-        n_warmup_steps=5,
+        n_warmup_steps=2,
         interval_steps=1,
     )
 
@@ -168,7 +179,7 @@ if __name__ == "__main__":
     )
 
     try:
-        study.optimize(optimize_ppo, n_trials=50, timeout=36000)
+        study.optimize(optimize_ppo, n_trials=10, timeout=3600)
     except KeyboardInterrupt:
         print("Optimization interrupted by user.")
 

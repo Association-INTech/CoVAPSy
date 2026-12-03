@@ -20,7 +20,9 @@ authors = [
     { name = "Arthur Ripoll", email = "arthur.ripoll@intech-robotics.fr" },
     { name = "Mohamed Benabadji", email = "mohamed.benabadji@intech-robotics.fr" },
 ]
-dependencies = []
+dependencies = [
+    "optuna>=5.1.0",
+]
 
 [tool.uv.workspace]
 members = ["src/high_level", "src/simulation"]

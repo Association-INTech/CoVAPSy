@@ -40,10 +40,13 @@ class VehicleEnv(gym.Env):
     VehicleEnv
     """
 
-    def __init__(self, simulation_rank: int, vehicle_rank: int):
+    def __init__(self, simulation_rank: int, vehicle_rank: int, max_steps = None):
         super().__init__()
         self.simulation_rank = simulation_rank
         self.vehicle_rank = vehicle_rank
+
+        self.max_steps = max_steps
+        self.episode_steps = 0
 
         self.handler = logging.FileHandler(
             f"/tmp/autotech/vehicle_{self.simulation_rank}_{self.vehicle_rank}.log"
@@ -151,6 +154,7 @@ class VehicleEnv(gym.Env):
             )
 
         info = {}
+        self.episode_steps = 0
         self.log.info("reset finished\n")
         return obs, info
 
@@ -189,6 +193,11 @@ class VehicleEnv(gym.Env):
         self.log.info("received truncated=%r", truncated)
         info = {}
 
+        self.episode_steps += 1
+        if self.max_steps is not None and self.episode_steps >= self.max_steps:
+            truncated = True
+        if done or truncated:
+            self.episode_steps = 0
         cur_state = np.nan_to_num(cur_state[c.n_sensors :], nan=0.0, posinf=1.0)
 
         if c.input_type == "LiDAR":
