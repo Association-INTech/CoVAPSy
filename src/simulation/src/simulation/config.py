@@ -16,12 +16,13 @@ from extractors import (  # noqa: F401
 )
 
 # Webots environments config
-use_generated_map = True 
+use_generated_map = False  # whether to use a generated map or a pre-defined one 
 map_seed = None  # None: random seed
-complexity,size = 4, 2  # compexity: higher = more turns, size: higher = basically more floor space occupied. Recommended: (4,2)
+complexity,size = 8, 3
+  # compexity: higher = more turns, size: higher = basically more floor space occupied. Recommended: (4,2)
 n_map = 4
 n_simulations = 4
-n_vehicles = 5
+n_vehicles = 4
 n_stupid_vehicles = 0
 n_actions_steering = 16
 n_actions_speed = 16
@@ -34,7 +35,7 @@ extra_context_channels = 0  # number of extra channels to add to the context (e.
 
 # Rewards
 speed_window = 10     # average the speed over the last 10 checkpoints
-speed_bonus = 0.0  # extra reward at reference speed (the checkpoint reward is 1.0)
+speed_bonus = 0.5  # extra reward at reference speed (the checkpoint reward is 1.0)
 collision_reward = -5.0  # penalty for colliding with another vehicle or obstacle
 step_reward = 0.0  # reward for taking a step 
 checkpoint_reward = 1.0  # reward for passing a checkpoint
@@ -50,7 +51,7 @@ device = "cuda" if is_available() else "cpu"
 save_dir = Path("~/.cache/autotech").expanduser()
 total_timesteps = 500_000
 ppo_args: Dict[str, Any] = dict(
-    n_steps=2**10,
+    n_steps=2**14,
     n_epochs=4,
     batch_size=2**5,
     learning_rate=7.239904840471984e-05,

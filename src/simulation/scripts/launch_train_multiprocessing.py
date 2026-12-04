@@ -81,5 +81,5 @@ if __name__ == "__main__":
         model.save(save_path / str(i))
 
         i += 1
-        envs.close()   # close all simulations
-        sys.exit(3)   # exit and send a restart request
+        #envs.close()   # close all simulations
+        #sys.exit(3)   # exit and send a restart request
