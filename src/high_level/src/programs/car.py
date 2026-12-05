@@ -59,10 +59,11 @@ def too_close(lidar_m, dir):
 
     cos = nearest / straight
 
-    # wwe never know
+    # we never know
     if not np.isfinite(cos):
         return True
 
+    # we also never know
     cos = np.clip(cos, -1.0, 1.0)
 
     theta = np.arccos(cos)
@@ -83,7 +84,8 @@ class CrashCar:
         self.server = server
         self.crashed = False
         self.state = 0
-        self.deadzone = 40  # mm Distance under which the car considers that it is in a crash situation even if the lidar contour is not penetrated, to avoid issues with the lidar contour not being perfectly accurate and to add a safety margin
+        self.deadzone = 40  # mm Distance under which the car considers that it is in a crash situation even if the lidar contour is not penetrated, 
+        # to avoid issues with the lidar contour not being perfectly accurate and to add a safety margin
         # Load reference lidar contour once
         try:
             self.reference_lidar = np.load(

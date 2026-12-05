@@ -74,7 +74,7 @@ def create_reverse_track(original_checkpoints):
     return reversed_list
 
 
-track0 = [  # track0.wbt
+piste0 = [
     Checkpoint(0, -0.314494, -2.47211),
     Checkpoint(0, 1.11162, -2.56708),
     Checkpoint(0.8, 2.54552, -2.27446),
@@ -107,7 +107,7 @@ track0 = [  # track0.wbt
     Checkpoint(-0.3, -2.89371, -2.49154),
     Checkpoint(0, -2.01029, -2.51669),
 ]
-track1 = [  # track1.wbt
+piste1 = [ 
     Checkpoint(1.57, 5.52, -2.25),
     Checkpoint(1.57, 5.52, -1.25),
     Checkpoint(1.57, 5.52, -0.25),
@@ -168,8 +168,8 @@ track1 = [  # track1.wbt
 ]
 
 tracks = [
-    track0,
-    track1,
-    create_reverse_track(track0),  # track2
-    create_reverse_track(track1),  # track3
+    piste0,
+    piste1,
+    create_reverse_track(piste0),  # track2
+    create_reverse_track(piste1),  # track3
 ]
