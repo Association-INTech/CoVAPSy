@@ -30,7 +30,7 @@ if __name__ == "__main__":
         run_name=f"{algo}_{c.MODEL_ARCH}_ctx{c.context_size}",
         n_checkpoints=31,
         log_dir=str(PITWALL_DIR / "logs"),
-        meta={"map": "track0", "lidar_res": c.lidar_horizontal_resolution},
+        meta={"map": "piste0", "lidar_res": c.lidar_horizontal_resolution},
     )
 
     print("[2/4] Launching Webots (--no-rendering) & waiting for pipes...", flush=True)
