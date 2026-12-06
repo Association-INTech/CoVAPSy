@@ -1,8 +1,7 @@
-# Standard library
 import os
 from typing import Any
+import time
 
-# Third-party
 import gymnasium
 import optuna
 import torch
@@ -11,21 +10,41 @@ import numpy as np
 from stable_baselines3 import PPO
 from stable_baselines3.common.callbacks import EvalCallback
 from stable_baselines3.common.vec_env import SubprocVecEnv
+from stable_baselines3.common.callbacks import BaseCallback
 
-# CoVAPSy
 from simulation import VehicleEnv
 from simulation import config as c
+
+"""
+PPO hyperparameter search with Optuna.
+
+- Runs N_TRIALS trials, each training PPO with hyperparameters picked by Optuna
+  (n_steps, batch_size, n_epochs, learning_rate, gamma, ent_coef, clip_range).
+- Lauches 2* c.n_simulations webot simulations , half for training and the other half for evaluation, each with c.n_vehicles vehicles.
+- Every trial trains for the same 30 min (not the same number of timesteps),
+  so faster configs get more updates and the search accounts for training time.
+- The model is evaluated every 5 min of training (eval time not counted);
+  score = mean reward of the last 3 evaluations.
+- First 20% of trials are random, then TPE focuses on what worked. Trials below
+  the median are stopped early, but never before 15 min.
+- Results are saved in ppo_hyperparameter_optimization.db: rerun to resume,
+  Ctrl+C to stop and print the best trial.
+
+Run (from src/simulation/scripts):
+    uv run <this_file>.py
+Watch results (then open http://127.0.0.1:8080):
+    uv run optuna-dashboard sqlite:///ppo_hyperparameter_optimization.db
+"""
 
 os.environ["__GLX_VENDOR_LIBRARY_NAME"] = "nvidia"
 os.environ["__NV_PRIME_RENDER_OFFLOAD"] = "1"
 
 MAX_STEPS = 2000  # maximum number of steps per episode
-TRIAL_TIMESTEPS = 1_000_000
 N_TRIALS = 40
-TPE_STARTUP_TRIALS = 10
+TPE_STARTUP_TRIALS = N_TRIALS // 5  # first 20% of trials are random, then TPE
 N_TRAIN_ENVS = c.n_vehicles * c.n_simulations
-N_EVALS = 10
-EVAL_FREQ = max(TRIAL_TIMESTEPS // N_EVALS // N_TRAIN_ENVS, 1)
+TOTAL_TRAINING_TIME = 30  #Training time per trial in minute
+
 
 def sample_ppo_params(trial: optuna.Trial) -> dict[str, Any]:
     """Sampler for PPO hyperparameters."""
@@ -56,45 +75,45 @@ def sample_ppo_params(trial: optuna.Trial) -> dict[str, Any]:
 
 
 class TrialEvalCallback(EvalCallback):
-    """Callback used for evaluating and reporting a trial."""
+    # Evaluates every report_every_s seconds of TRAINING time, reports to Optuna,
+    # and stops once budget_s seconds of training time have passed (eval time excluded).
 
-    def __init__(
-        self,
-        eval_env: gymnasium.Env,
-        trial: optuna.Trial,
-        n_eval_episodes: int = 5,
-        eval_freq: int = EVAL_FREQ,
-        deterministic: bool = True,
-        verbose: int = 0,
-        recent_rewards: list[float] = []
-    ):
-        super().__init__(
-            eval_env=eval_env,
-            n_eval_episodes=n_eval_episodes,
-            eval_freq=eval_freq,
-            deterministic=deterministic,
-            verbose=verbose,
-        )
+    def __init__(self, eval_env, trial, budget_s=1800, report_every_s=300,
+                 n_eval_episodes=5, deterministic=True, verbose=0):
+        # eval_freq=1: the parent evaluates every time it is called; we decide when below
+        super().__init__(eval_env=eval_env, n_eval_episodes=n_eval_episodes, eval_freq=1,
+                         deterministic=deterministic, verbose=verbose)
         self.trial = trial
-        self.eval_idx = 0
+        self.budget_s = budget_s
+        self.report_every_s = report_every_s
         self.is_pruned = False
-        self.recent_rewards = recent_rewards
+        self.recent_rewards = []  # new list per trial
+
+    def _on_training_start(self):
+        super()._on_training_start()
+        self.train_time = 0.0
+        self.last_tick = time.monotonic()
+        self.next_eval = self.report_every_s
 
     def _on_step(self) -> bool:
-        if self.eval_freq > 0 and self.n_calls % self.eval_freq == 0:
-            continue_training = super()._on_step()
-            self.recent_rewards.append(float(self.last_mean_reward))
-            self.eval_idx += 1
-            self.trial.report(self.last_mean_reward, self.eval_idx)
+        now = time.monotonic()
+        self.train_time += now - self.last_tick
+        self.last_tick = now
 
-            # Prune trial if needed.
+        if self.train_time >= self.next_eval:
+            self.next_eval += self.report_every_s
+            continue_training = super()._on_step()   # runs the evaluation
+            self.last_tick = time.monotonic()        # don't count eval time against the budget
+            self.recent_rewards.append(float(self.last_mean_reward))
+            # eval n happens at n * report_every_s of training time, so this step is a time axis
+            self.trial.report(self.last_mean_reward, step=len(self.recent_rewards))
             if self.trial.should_prune():
                 self.is_pruned = True
                 return False
+            if not continue_training:
+                return False
 
-            return continue_training
-
-        return True
+        return self.train_time < self.budget_s   # False stops model.learn()
 
 
 def optimize_ppo(trial: optuna.Trial) -> float:
@@ -133,16 +152,16 @@ def optimize_ppo(trial: optuna.Trial) -> float:
         eval_callback = TrialEvalCallback(
             eval_env=eval_envs,
             trial=trial,
-            n_eval_episodes=c.n_vehicles * c.n_simulations,
-            eval_freq=EVAL_FREQ,
+            budget_s=TOTAL_TRAINING_TIME * 60,  # total training time per trial in seconds
+            report_every_s=TOTAL_TRAINING_TIME * 60 // 7,   # 7 evals per trial
+            n_eval_episodes=N_TRAIN_ENVS,
             deterministic=True,
-            verbose=0,
         )
 
         model.learn(
-            total_timesteps=TRIAL_TIMESTEPS,
+            total_timesteps=10**12,   # Big number so the callback decides when to stop
             callback=eval_callback,
-            progress_bar=True,
+            progress_bar=False,       # a progress bar out of 10**12 is meaningless
         )
 
         if eval_callback.is_pruned:
@@ -182,6 +201,8 @@ if __name__ == "__main__":
 
     study = optuna.create_study(
         study_name="ppo_hyperparameter_optimization",
+        storage="sqlite:///ppo_hyperparameter_optimization.db",
+        if_exists="replace", # "replace" to overwrite existing study, "append" to continue
         direction="maximize",
         sampler=sampler,
         pruner=pruner,

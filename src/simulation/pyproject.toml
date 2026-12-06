@@ -12,6 +12,7 @@ dependencies = [
     "onnxruntime>=1.23.2",
     "onnxscript>=0.5.7",
     "optuna>=5.1.0",
+    "optuna-dashboard>=0.21.0",
     "psutil>=7.2.1",
     "stable-baselines3[extra]>=2.7.1",
     "torch>=2.10.0",
