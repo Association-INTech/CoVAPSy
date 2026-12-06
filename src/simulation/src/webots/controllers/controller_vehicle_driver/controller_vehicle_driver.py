@@ -167,11 +167,20 @@ class VehicleDriver(Driver):
             camera_data = np.zeros([0], dtype=np.float32)
         else:
             if c.input_type == "image":
-                camera_data = np.array(self.camera.getImageArray(), dtype=np.float32)
+                img = np.frombuffer(self.camera.getImage(), dtype=np.uint8).reshape((self.camera.getHeight(), self.camera.getWidth(), 4))
+                #getImage() returns a 4-channel image (RGBA), but we only need the RGB channels. 
+                #reshape the image to (height, width, 4) 
+                camera_data = img[:, :, 2::-1].transpose(1, 0, 2).astype(np.float32)
+                #2::-1 picks channels 2, 1, 0 = R, G, B and drops alpha -> (1, width, 3)
+                #shape = (camera_horizontal_resolution, camera_vertical_resolution, 3)
                 camera_data = camera_data.reshape(-1)
-                #shape = (camera_horizontal_resolution * camera_vertical_resolution * 3)
+                #shape = (camera_horizontal_resolution * camera_vertical_resolution * 3) for FIFO
             else :
-                camera_data = np.array(self.camera.getImageArray(), dtype=np.float32)
+                img = np.frombuffer(self.camera.getImage(), dtype=np.uint8).reshape((self.camera.getHeight(), self.camera.getWidth(), 4))
+                #getImage() returns a 4-channel image (RGBA), but we only need the RGB channels.
+                #reshape the image to (height, width, 4)
+                camera_data = img[:, :, 2::-1].transpose(1, 0, 2).astype(np.float32)
+                #2::-1 picks channels 2, 1, 0 = R, G, B and drops alpha -> (1, width, 3)
                 # shape = (camera_horizontal_resolution, 1, 3)
                 camera_data = camera_data.transpose(1, 2, 0)[0]
                 # shape = (3, 1080)
