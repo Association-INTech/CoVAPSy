@@ -121,7 +121,7 @@ class VehicleEnv(gym.Env):
                     "--mode=fast",
                     "--minimize",
                     "--batch",
-                    # "--no-rendering",
+                    "--no-rendering",
                 ]
             )
 
@@ -214,7 +214,7 @@ class VehicleEnv(gym.Env):
         if c.input_type == "LiDAR":
             lidar_obs = cur_state[: c.lidar_horizontal_resolution]
             lidar_obs = np.clip(lidar_obs, 0.0, c.lidar_max_range)
-            lidar_obs = lidar_obs / c.lidar_max_range
+            lidar_obs = lidar_obs
             frame = lidar_obs[None, :]
 
             self.log.info("step over")
