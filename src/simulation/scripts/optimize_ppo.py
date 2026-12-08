@@ -33,17 +33,17 @@ PPO hyperparameter search with Optuna.
 Run (from src/simulation/scripts):
     uv run <this_file>.py
 Watch results (then open http://127.0.0.1:8080):
-    uv run optuna-dashboard sqlite:///ppo_hyperparameter_optimization.db
+    uv run optuna-dashboard sqlite:///Relative/path/to/ppo_{c.ExtractorClass.__name__}_optimization.db
 """
 
 os.environ["__GLX_VENDOR_LIBRARY_NAME"] = "nvidia"
 os.environ["__NV_PRIME_RENDER_OFFLOAD"] = "1"
 
 MAX_STEPS = 2000  # maximum number of steps per episode
-N_TRIALS = 40
+N_TRIALS = 20
 TPE_STARTUP_TRIALS = N_TRIALS // 5  # first 20% of trials are random, then TPE
 N_TRAIN_ENVS = c.n_vehicles * c.n_simulations
-TOTAL_TRAINING_TIME = 30  #Training time per trial in minute
+TOTAL_TRAINING_TIME = 20  #Training time per trial in minute
 
 
 def sample_ppo_params(trial: optuna.Trial) -> dict[str, Any]:
@@ -78,8 +78,16 @@ class TrialEvalCallback(EvalCallback):
     # Evaluates every report_every_s seconds of TRAINING time, reports to Optuna,
     # and stops once budget_s seconds of training time have passed (eval time excluded).
 
-    def __init__(self, eval_env, trial, budget_s=1800, report_every_s=300,
-                 n_eval_episodes=5, deterministic=True, verbose=0):
+    def __init__(
+            self, 
+            eval_env, 
+            trial, 
+            budget_s=1800, 
+            report_every_s=300,
+            n_eval_episodes=5, 
+            deterministic=True, 
+            verbose=0
+        ):
         # eval_freq=1: the parent evaluates every time it is called; we decide when below
         super().__init__(eval_env=eval_env, n_eval_episodes=n_eval_episodes, eval_freq=1,
                          deterministic=deterministic, verbose=verbose)
@@ -200,9 +208,9 @@ if __name__ == "__main__":
     )
 
     study = optuna.create_study(
-        study_name="ppo_hyperparameter_optimization",
-        storage="sqlite:///ppo_hyperparameter_optimization.db",
-        if_exists="replace", # "replace" to overwrite existing study, "append" to continue
+        study_name = f"ppo_{c.ExtractorClass.__name__}_optimization",
+        storage = f"sqlite:///ppo_{c.ExtractorClass.__name__}_optimization.db",
+        load_if_exists= True,
         direction="maximize",
         sampler=sampler,
         pruner=pruner,
