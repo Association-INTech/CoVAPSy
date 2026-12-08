@@ -390,17 +390,7 @@ def main():
             #e.log.info("finished sending everything")
             if done:
                 e.reset()
-
-            # # e.log.info("sending obs=%r", obs)
-            # # obs_bytes = obs.tobytes()
-            # # e.fifo_w.write(obs_bytes)
-            # # e.log.info("sending reward=%r", reward)
-            # # e.fifo_w.write(reward.tobytes())
-            # # e.log.info("sending done=%r", done)
-            # # e.fifo_w.write(done.tobytes())
-            # # e.log.info("sending truncated=%r", truncated)
             e.fifo_w.flush()
-
             e.log.info("finished sending everything")
 
         for i in range(c.n_stupid_vehicles):
