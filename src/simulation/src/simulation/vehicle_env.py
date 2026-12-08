@@ -45,7 +45,6 @@ class VehicleEnv(gym.Env):
         super().__init__()
         self.simulation_rank = simulation_rank
         self.vehicle_rank = vehicle_rank
-        self.speed_history = np.array([], dtype=np.float32)  # to keep track of speed for reward adjustment
         self._initial_observation_pending = True  # flag to indicate if the initial observation has been received
         fifo_dir = c.FIFO_DIR
         os.makedirs(fifo_dir, exist_ok=True)
@@ -62,7 +61,7 @@ class VehicleEnv(gym.Env):
         self.log.info("Initialisation started")
 
         self.observation_space = gym.spaces.Dict({
-            key: gym.spaces.Box(-30.0, 30.0, shape=(c.context_size, c.OBS_SPECS[key]), dtype=np.float32)
+            key: gym.spaces.Box(low=-255.0, high=255.0, shape=(c.context_size, c.OBS_SPECS[key]), dtype=np.float32)
             for key in c.active_obs
         })
 

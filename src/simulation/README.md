@@ -101,14 +101,14 @@ Under the hood, Stable-Baselines3 wires a three-stage `MultiInputPolicy`:
 <a id="extractors"></a>
 ## Anatomy of an Extractor
 
-Here is **what needs to exist in an extractor** so you can build your own—for the underlying neural network theory, jump into the `literature` folder!
+Here is **what needs to exist in an extractor** so you can build your own— If you want to deep dive into the underlying neural network theory, i strongly advise to jump into the `literature` folder!
 
 1. **Attributes:** An extractor must declare `features_dim` (output vector size) and inspect `observation_space` to know which active sensors to read and how many past frames (`context_size`) are buffered.
 2. **Backbone (`self.net` inside `__init__`):** Typically defined as an `nn.Sequential` pipeline of 1D convolutions, pooling layers, and normalizations (`GroupNorm` or `Identity`—never `BatchNorm1d` or `Dropout1d`) applied to the spatial inputs.
 3. **`forward(self, observations)` Pass:** Takes the observation dictionary, normalizes raw sensor scales so no single input dominates by magnitude alone, runs `self.net`, and optionally concatenates engineered kinematic features (such as speed, steering, or Savitzky-Golay range derivatives) before returning the final `[B, features_dim]` tensor. Any custom layer not native to PyTorch must be defined as an `nn.Module` subclass.
 
 <details>
-<summary>Deep Dive: Rationale Behind the ResNet Hyperparameter Tweaks</summary>
+<summary>Deep Dive: My rationale Behind the ResNet Tweaks</summary>
 
 Here we dissect `CNN1DResNetExtractorMemory` (`resmemo`) to illustrate the principles above:
 
@@ -143,7 +143,7 @@ Here we dissect the referee logic inside `controller_world_supervisor.py`:
 - **`WebotsVehicleManager`:** A god-mode judge instantiated for each RL vehicle by the supervisor.
 - **`CheckpointManager` (`cp_manager`):** Tracks each car's progress along the closed circuit by monitoring which checkpoint segment it must cross next, and handles clean respawns by resetting target checkpoints after a crash.
 - **Reward Shaping:** Computes step rewards from forward checkpoint progress (`delta_cp / time_elapsed`), steering smoothness penalties (`|steer_t - steer_{t-1}|`), crash penalties, and overtaking bonuses.
-- **`RaceTracker`:** Shared tracker maintaining unwrapped lap + checkpoint progress (`n_lap * nb_cp + cp_idx`) and $(x, y)$ coordinates for **all** vehicles (both RL agents and opponent bots). This allows `WebotsVehicleManager` to reward net overtakes (`((b_opp - f_opp) / total_opp) ** 3`) and penalize inter-vehicle collisions using exact Euclidean distance between cars.
+- **`RaceTracker`:** Shared tracker maintaining unwrapped lap + checkpoint progress (`n_lap * nb_cp + cp_idx`) and $(x, y)$ coordinates for **all** vehicles (both RL agents and opponent bots). This allows `WebotsVehicleManager` to reward net overtakes (`tan((b_opp - f_opp) / total_opp)`) and penalize inter-vehicle collisions using exact Euclidean distance between cars.
 
 ---
 

@@ -34,6 +34,14 @@ class CNN1DAlexNetExtractor(BaseFeaturesExtractor):
                 "Unhomogenous lidar and camera shape is only supported if camera_horizontal_resolution == 0"
             )
 
+        self.active_obs = [
+            "Collision",
+            "Lidar",
+            "Cam",
+            "Speed_Cmd",
+            "Steer_Cmd"
+        ]
+
         self.use_sg_velocity = self.context_size >= 5
         self.use_controls = "Speed_Cmd" in space.spaces and "Steer_Cmd" in space.spaces
         in_channels = (1 + int(self.use_sg_velocity)) + (self.camera_horizontal_resolution != 0)
@@ -62,7 +70,7 @@ class CNN1DAlexNetExtractor(BaseFeaturesExtractor):
         )
         # Compute shape by doing one forward pass
         with torch.no_grad():
-            n_flatten = net(
+            n_flatten = self.net(
                 torch.zeros(
                     [1, in_channels, self.horizontal_resolution]
                 )
@@ -73,19 +81,19 @@ class CNN1DAlexNetExtractor(BaseFeaturesExtractor):
         super().__init__(space, features_dim)
 
         # we cannot assign this directly to self.cnn before calling the super constructor
-        self.net = net
+        self.net = cnn
         self.spatial_proj = nn.Sequential(nn.Linear(n_flatten, 64), nn.ReLU())
         if self.use_controls:
             self.motion_proj = nn.Sequential(nn.Linear(motion_dim, 16), nn.ReLU())
 
 
     def forward(self, observations: dict[str, torch.Tensor]) -> torch.Tensor:
-        sensors = observations["sensors"]    # shape: [B, 2, 5, 1080]
+        Collision = observations["Collision"]    # shape: [B, 2, 5, 1080]
         controls = observations["controls"]  # shape: [B, 5, 2] -> (speed_cmd, steer_cmd)
 
         # Current lidar normalized to mean 0 and std 1, shape = [batch_size, 1080]
         
-        lidar_all = sensors[:, 0, :, :]  # shape = [batch_size, 5, 1080]
+        lidar_all = Collision[:, 0, :, :]  # shape = [batch_size, 5, 1080]
 
         lidar_only = lidar_all[:, -1, :]  # shape = [batch_size, 1080]
         lidar_mean = lidar_only.mean(dim=1, keepdim=True)
@@ -102,7 +110,7 @@ class CNN1DAlexNetExtractor(BaseFeaturesExtractor):
         lidar_velocity = lidar_velocity.clamp(-1.0, 1.0)
 
         # Current Camera scanline in {-1, 0, 1}
-        cam_t = sensors[:, 1, -1, :]         # shape: [B, 1080]
+        cam_t = observations["Cam"][:, -1, :]         # shape: [B, 1080]
 
         # Stack the 3 spatial channels -> [B, 3, 1080] and Conv1D + Flatten -> [B, 1920]
         spatial_in = torch.stack([lidar_normalized, lidar_velocity, cam_t], dim=1)

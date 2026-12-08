@@ -291,11 +291,11 @@ class WebotsVehicleManager:
         elif b_collided:
             if d_opp < 0.45:
                 # Bumped an opponent car
-                reward = np.float32(-0.2)
+                reward = np.float32(-c.collision_reward/2)
                 done = np.False_
             else:
                 # Crashed into track wall
-                reward = np.float32(-0.8)
+                reward = np.float32(-c.collision_reward*2)
                 done = np.bool_(c.respawn_on_crash)
         elif b_past_checkpoint:
             if self.next_cp_idx < last_cp_idx:
