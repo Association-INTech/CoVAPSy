@@ -57,3 +57,39 @@ def camera_color_profile(image: np.ndarray) -> np.ndarray:
 
        # There is one RGB sample per position, so each score is -1, 0, or +1.
        return green.astype(np.float32) - red.astype(np.float32)
+
+
+# ---------------------------------------------------------------------------
+# Webots image <-> observation conversion.
+# Kept here (no Webots import) so the car controller, the extractors and the
+# tests all share one definition of the pixel layout.
+#
+# Layout contract for the "Cam" observation:
+#   * 2D camera (camera_vertical_resolution > 1, no Lidar):
+#       RGB image of shape (H, W, 3), flattened row-major -> length H*W*3.
+#       Rebuild with cam.reshape(H, W, 3)  (numpy)
+#       or cam.reshape(B, H, W, 3).permute(0, 3, 1, 2)  (torch, -> B,3,H,W).
+#   * 1D camera (camera_vertical_resolution == 1, with Lidar):
+#       one value per column: -1 red, +1 green, 0 anything else.
+# ---------------------------------------------------------------------------
+
+
+def webots_image_to_rgb(raw: bytes, height: int, width: int) -> np.ndarray:
+    """Convert Camera.getImage() bytes (BGRA, row-major) to an (H, W, 3) RGB array."""
+    bgra = np.frombuffer(raw, dtype=np.uint8).reshape(height, width, 4)
+    return bgra[:, :, 2::-1]  # BGR(A) -> RGB, drops alpha
+
+
+def camera_obs_from_rgb(rgb: np.ndarray) -> np.ndarray:
+    """Build the flat float32 "Cam" observation from an (H, W, 3) RGB image."""
+    if c.camera_vertical_resolution > 1:
+        return rgb.astype(np.float32).reshape(-1)
+    # 1D camera: classify the single row, shape (3, W) as camera_color_profile expects.
+    return camera_color_profile(rgb[0].T)
+
+
+def camera_obs_to_image(cam: np.ndarray) -> np.ndarray:
+    """Inverse of camera_obs_from_rgb for the 2D camera: flat obs -> (H, W, 3)."""
+    return np.asarray(cam).reshape(
+        c.camera_vertical_resolution, c.camera_horizontal_resolution, 3
+    )

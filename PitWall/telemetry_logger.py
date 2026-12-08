@@ -109,7 +109,8 @@ class TelemetryLogger:
     Parameters
     ----------
     run_name:       file stem -> ``<log_dir>/<run_name>.jsonl`` (one run = one architecture/config)
-    n_checkpoints:  number of checkpoints on the track (piste0 = 31, piste1 = 57)
+    n_checkpoints:  default number of checkpoints on the track (piste0 = 31, piste1 = 57);
+                    end_episode(n_checkpoints=...) overrides it per episode
     log_dir:        output directory (created if needed)
     n_envs:         number of independent episode streams handled by this instance
                     (1 inside a VehicleEnv, ``num_envs`` inside an SB3 callback)
@@ -180,6 +181,7 @@ class TelemetryLogger:
         local_ep_idx: Optional[int] = None,
         map_name: Optional[str] = None,
         extra: Optional[Dict[str, Any]] = None,
+        n_checkpoints: Optional[int] = None,
     ) -> None:
         """Close the current episode of ``env_id`` and enqueue its summary (non-blocking)."""
         steps = self._buffers[env_id].pop_copy()
@@ -208,6 +210,7 @@ class TelemetryLogger:
             "vehicle_rank": int(vehicle_rank) if vehicle_rank is not None else (int(env_id) // n_sims),
             "local_ep_idx": lep,
             "map_name": map_name or self.meta.get("map", "piste0"),
+            "n_checkpoints": int(n_checkpoints) if n_checkpoints else self.n_checkpoints,
             "episode": ep,
             "global_step": gs,
             "cum_timesteps": cum_steps,
@@ -281,7 +284,7 @@ class TelemetryLogger:
     def _summarise(self, job: dict) -> dict:
         S = job["steps"]
         T = S.shape[0]
-        N = self.n_checkpoints
+        N = int(job.get("n_checkpoints") or self.n_checkpoints)  # per episode: maps differ
         col = lambda name: S[:, _IDX[name]]  # noqa: E731
 
         speed, steer, lidar = col("speed"), col("steering"), col("min_lidar")

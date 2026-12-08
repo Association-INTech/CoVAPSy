@@ -45,6 +45,7 @@ class VehicleEnv(gym.Env):
         super().__init__()
         self.simulation_rank = simulation_rank
         self.vehicle_rank = vehicle_rank
+        self.map_idx = c.map_index(simulation_rank)
         self._initial_observation_pending = True  # flag to indicate if the initial observation has been received
         fifo_dir = c.FIFO_DIR
         os.makedirs(fifo_dir, exist_ok=True)
@@ -95,11 +96,10 @@ class VehicleEnv(gym.Env):
             webots_env = os.environ.copy()
             webots_log = open(f"{fifo_dir}/webots_{simulation_rank}.log", "w")
             port = 1234 + getattr(c, "PORT_OFFSET", 0) + simulation_rank
-            map_idx = c.map_id if getattr(c, "map_id", None) is not None else (self.simulation_rank % c.n_map)
             proc = subprocess.Popen(
                 [
                     "webots",
-                    f"{webots_path}/worlds/piste{map_idx}.wbt",
+                    f"{webots_path}/worlds/piste{self.map_idx}.wbt",
                     "--mode=fast",
                     "--minimize",
                     "--batch",
@@ -162,7 +162,8 @@ class VehicleEnv(gym.Env):
         info = {
             "sim_rank": self.simulation_rank,
             "vehicle_rank": self.vehicle_rank,
-            "map": f"piste{c.map_id}",
+            "map": f"piste{self.map_idx}",
+            "n_checkpoints": c.N_CHECKPOINTS_PER_MAP[self.map_idx],
         }
         obs = {key: self.obs_context[key].copy() for key in c.active_obs}
         #self.log.info("reset finished\n")
@@ -259,7 +260,8 @@ class VehicleEnv(gym.Env):
         info = {
             "sim_rank": self.simulation_rank,
             "vehicle_rank": self.vehicle_rank,
-            "map": f"piste{c.map_id}",
+            "map": f"piste{self.map_idx}",
+            "n_checkpoints": c.N_CHECKPOINTS_PER_MAP[self.map_idx],
         }
         if c.n_stupid_vehicles > 0:
             info["bot_cp_deltas"] = bot_cp_deltas.tolist()

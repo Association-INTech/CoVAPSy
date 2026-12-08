@@ -207,10 +207,11 @@ class TelemetryCallback(BaseCallback):
             else:
                 obs_i = info.get("terminal_observation", new_obs[i]) if dones[i] else new_obs[i]
             fields = self.step_fn(i, actions[i], obs_i, info)
-            if fields.get("checkpoint_id", -1) < 0 and self._env_cp is not None and self.n_checkpoints > 0:
+            n_cp = int(info.get("n_checkpoints") or self.n_checkpoints)  # VehicleEnv reports its map's count
+            if fields.get("checkpoint_id", -1) < 0 and self._env_cp is not None and n_cp > 0:
                 fields["checkpoint_id"] = int(self._env_cp[i])
                 if r_i >= 1.0 - 1e-4:  # CoVAPSy checkpoint crossing reward >= 1.0
-                    self._env_cp[i] = (self._env_cp[i] + 1) % self.n_checkpoints
+                    self._env_cp[i] = (self._env_cp[i] + 1) % n_cp
             ent_i = (
                 float(step_entropies[i])
                 if (step_entropies is not None and i < step_entropies.size)
@@ -256,6 +257,7 @@ class TelemetryCallback(BaseCallback):
                     local_ep_idx=lep,
                     map_name=str(map_name) if map_name else None,
                     extra=extra,
+                    n_checkpoints=n_cp,
                 )
         return True
 

@@ -98,7 +98,7 @@ class WebotsVehicleManager:
 
     def __init__(self, vehicle_rank: int):
         self.vehicle_rank = vehicle_rank
-        map_idx = c.map_id if getattr(c, "map_id", None) is not None else (simulation_rank % c.n_map)
+        map_idx = c.map_index(simulation_rank)
         self.checkpoint_manager = CheckpointManager(
             supervisor, tracks[map_idx], vehicle_rank
         )
@@ -291,11 +291,11 @@ class WebotsVehicleManager:
         elif b_collided:
             if d_opp < 0.45:
                 # Bumped an opponent car
-                reward = np.float32(-c.collision_reward/2)
+                reward = np.float32(c.opponent_bump_reward)
                 done = np.False_
             else:
                 # Crashed into track wall
-                reward = np.float32(-c.collision_reward*2)
+                reward = np.float32(c.collision_reward)
                 done = np.bool_(c.respawn_on_crash)
         elif b_past_checkpoint:
             if self.next_cp_idx < last_cp_idx:

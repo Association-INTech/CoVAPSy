@@ -184,7 +184,7 @@ Once the `.onnx` file is placed in `./models`, physical execution splits between
 
 ### 2. Main Control Loop & Safety Guards (`src/programs/car.py`)
 `car.py` ties the sensor drivers, AI `Driver`, and low-level actuators together in real time:
-1. **Sensor Polling:** Fetches the latest LiDAR scan and camera array from `./src/drivers` and calls `driver.ai_update_lidar_camera(lidar_data, camera_data)` to obtain `(angle, speed)`.
+1. **Sensor Polling:** Fetches the latest LiDAR scan and camera array from `./src/drivers` and calls `omniscient` that calls `driver.ai_update_lidar_camera(lidar_data, camera_data)` to obtain `(angle, speed)`.
 2. **Hardware Safety Overrides (`CrashCar`):** A background thread (`has_Crashed`) continuously checks LiDAR contour penetration (`deadzone = 40 mm`). If a wall impact is detected (`crash_car.crashed == True`), `car.py` overrides the neural network, triggers a reverse recovery routine (checking `self.tof.distance` to avoid backing into a rear wall), and resumes AI control once clear.
 3. **Actuation:** Sends the validated steering angle and target speed over `I2CArduino` to the TT-02 steering servo and motor ESC.
 
