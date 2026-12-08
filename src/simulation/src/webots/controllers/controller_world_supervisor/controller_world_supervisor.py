@@ -13,6 +13,8 @@ from webots.controllers.controller_world_supervisor import (
     tracks,
 )
 
+from collections import deque
+
 supervisor = Supervisor()
 
 simulation_rank = get_simulation_rank()
@@ -151,16 +153,15 @@ class WebotsVehicleManager:
     # returns the lidar data of all vehicles
     def observe(self):
         # gets from Vehicle
-        #self.log.info(f"Waiting for obs from VEHICLE_{self.simulation_rank}_{self.vehicle_rank}")
-        obs = np.frombuffer(
-            read_exact(
-                self.fifo_r,
-                np.dtype(np.float32).itemsize * c.obs_size,
-                "Observation from vehicle controller",
-            ),
-            dtype=np.float32,
-        )
-        #self.log.debug(f"observing {obs=}")
+        # self.log.info(
+        #   "Waiting for obs from VEHICLE_%s_%s",
+        #   self.simulation_rank,
+        #   self.vehicle_rank,
+        #)
+        expected_bytes = np.dtype(np.float32).itemsize * c.obs_size
+        obs_bytes = read_exact(self.fifo_r, expected_bytes, "Observation from vehicle controller")
+        obs = np.frombuffer(obs_bytes, dtype=np.float32)
+        # self.log.debug(f"observing {obs=}")
         return obs
 
     # reset the gym environment reset
@@ -257,6 +258,7 @@ class WebotsVehicleManager:
         delta_steer = abs(cur_steer - self._prev_steer)
         self._prev_steer = cur_steer
         return float(c.steer_reward * (delta_steer/0.4)**2)
+
 
     # step function of the gym environment
     def step(self):
@@ -387,7 +389,19 @@ def main():
 
             #e.log.info("finished sending everything")
             if done:
-                info = e.reset()
+                e.reset()
+
+            # # e.log.info("sending obs=%r", obs)
+            # # obs_bytes = obs.tobytes()
+            # # e.fifo_w.write(obs_bytes)
+            # # e.log.info("sending reward=%r", reward)
+            # # e.fifo_w.write(reward.tobytes())
+            # # e.log.info("sending done=%r", done)
+            # # e.fifo_w.write(done.tobytes())
+            # # e.log.info("sending truncated=%r", truncated)
+            e.fifo_w.flush()
+
+            e.log.info("finished sending everything")
 
         for i in range(c.n_stupid_vehicles):
             car_idx = c.n_vehicles + i

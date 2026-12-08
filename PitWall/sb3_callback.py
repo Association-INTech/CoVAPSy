@@ -47,13 +47,13 @@ def covapsy_step_fn(env_id: int, action: np.ndarray, obs: Dict[str, np.ndarray] 
     speed = info.get("speed", speed_cmd)
     steering = info.get("steering", steer_cmd)
     if isinstance(obs, dict):
-        lidar_arr = np.asarray(obs["Lidar"])
-        lidar = lidar_arr[-1, :] if lidar_arr.ndim == 2 else lidar_arr[0, -1, :]
-    else:
-        lidar_arr = np.asarray(obs)
-        lidar = lidar_arr[-1, :] if lidar_arr.ndim == 2 else lidar_arr[0, -1, :]
-    valid = lidar[lidar > 0.0]         # VehicleEnv maps NaN -> 0.0, don't count it as a wall
-    min_lidar = float(valid.min()) if valid.size else float("nan")
+        if "Lidar" in obs:
+            lidar_arr = np.asarray(obs["Lidar"])
+            lidar = lidar_arr[-1, :] if lidar_arr.ndim == 2 else lidar_arr[0, -1, :]
+            valid = lidar[lidar > 0.0]         # VehicleEnv maps NaN -> 0.0, don't count it as a wall
+            min_lidar = float(valid.min()) if valid.size else float("nan")
+        else:
+            min_lidar = float("nan")
     return {
         "speed": float(speed),
         "steering": float(steering),

@@ -30,6 +30,8 @@ The whole architecture relies on three main processes communicating through Linu
 - **Server (`VehicleEnv`):** Acts as the brain of the car. Each RL car possesses its own `VehicleEnv` worker inside `SubprocVecEnv`. It reads observations from the pipe and passes them to Stable-Baselines3, which feeds them through the feature extractor and policy heads to output two actions: `speed` and `steer`. Those actions are written back to a pipe for the car to read.
 - **Car Controller (`controller_vehicle_driver.py`):** Reads those commands and acts as the body. It sends its onboard sensor data to the supervisor and executes the actions received from `VehicleEnv`.
 
+[Contracts Details](#contracts-details)
+
 ---
 
 <a id="ipc-obs"></a>
@@ -248,3 +250,33 @@ pkill -9 -f webots
 
 # 3. Inspect live Webots & supervisor logs if a worker hangs on pipe initialization
 tail -n 30 /tmp/autotech/resmemo/webots_0.log /tmp/autotech/resmemo/vehicle_0_0.log
+```
+
+
+<a id="contracts-details"></a>
+
+## Contracts
+
+
+### Observation & Always context contract :
+
+An observation is of type Dict [str, Tensor] when fed to the extractor.
+It is of shape [B, T, S] where 
+- B is how many samples the batch contains
+- T is temporality btw frames
+- S is a resolution
+
+Since some extractors don't have memory their context_size will always be 1 and their current frame is the last frame of the observation ie obs[str][:, -1, :].
+The forward then build another tensor to input the net.
+It will be of size [B, C, S] where B and S are same but C register how much information channel each position holds.
+For example in ResNet memo, C is 3 and holds lidar rays, SG enclosing velocity and camera. 
+T is collapsed to C inside forward in one of several ways :
+- Takes the last frame : [:, -1, :] thus discarding temporal information for each channel so for example "Lidar" becomes [B, lidar_res] and only consists of last observation
+- Build additional information channel : SG enclosing velocity is derived from temporality and Lidar observations
+- We could also do nothing in precompute and have C be of size basic_channels * T for example we'd have $(Lidar_i)_{i \le T}, (Cam_i)_{i \le T}$... 
+
+### Same dimension constraint :
+
+**every** channel need to have the same feature size which means for example we cannot have 2 channels : lidar, camera with lidar_res = 1080 and camera_res = cam_hor * cam_ver > 1080.
+That's why we kept 1D cam for Lidar + Cam model and resized the camera to match the lidar. It could be possible to resize the 2D tensor of size cam_hor * cam_ver * 3 though be that's more visual information than necessary i think
+

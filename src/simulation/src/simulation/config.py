@@ -4,17 +4,30 @@ from pathlib import Path
 from typing import Any, Dict
 import os
 
-import torch.nn as nn
-from torch.cuda import is_available
+# Pin temporarily to a single CPU core while importing PyTorch so C++
+# ApproximateClockToUnixTimeConverter::measurePairs() cannot migrate across
+# AMD cores with desynchronized TSCs and abort with `fast_1 >= fast_0`.
+_ORIGINAL_AFFINITY = os.sched_getaffinity(0) if hasattr(os, "sched_getaffinity") else None
+if _ORIGINAL_AFFINITY:
+    os.sched_setaffinity(0, {min(_ORIGINAL_AFFINITY)})
 
-from extractors import (  # noqa: F401
+try:
+    import torch.nn as nn
+    from torch.cuda import is_available
 
-    CNN1DAlexNetExtractor,
-    CNN1DResNetExtractor,
-    CNN1DResNetExtractorMemory,
-    CNN1DResNetNoCamExtractor,
-    TemporalResNetExtractor,
-)
+    from extractors import (  # noqa: F401
+
+        CNN1DAlexNetExtractor,
+        CNN1DResNetExtractor,
+        CNN1DResNetExtractorMemory,
+        CNN1DResNetNoCamExtractor,
+        DAVE2Extractor,
+        CameraOnlyExtractor,
+        TemporalResNetExtractor,
+    )
+finally:
+    if _ORIGINAL_AFFINITY:
+        os.sched_setaffinity(0, _ORIGINAL_AFFINITY)
 
 
 
@@ -23,6 +36,7 @@ from extractors import (  # noqa: F401
 # or set to None to cycle across n_map using (simulation_rank % n_map)
 map_id: int | None = 1  # <-- 1 selects Map 2 (0-indexed: 0 is Map 1, 1 is Map 2)
 map_id = 1
+n_map = 4
 n_simulations = 1
 n_vehicles = 2
 n_stupid_vehicles = 1
@@ -32,15 +46,24 @@ lidar_max_range = 12.0
 v_min = 1.0
 v_max = 9.0
 target_speed = 5.0  # m/s
+
+# Rewards
 speed_factor = 2.0  # reward for maintaining target speed
 overtaking_factor = 0.5
 steer_reward = 0.02  # penalty scale on |delta_steer| (rad/step); subtracted from step reward
+collision_reward = -5.0  # penalty for colliding with another vehicle or obstacle
+step_reward = 0.0  # reward for taking a step 
+checkpoint_reward = 1.0  # reward for passing a checkpoint
+
+# Camera config
+camera_refresh_rate_divider = 4  # the camera is refreshed every sensorTime / camera, make the refresh faster since we divide the period
+
 respawn_on_crash = True  # whether to go backwards or to respawn when crashing
-continuous_actions:bool = True
+continuous_actions:bool = False
 
 # Fifo model specifications
-ARCH_LIST = ["res", "resmemo", "alex"]
-MODEL_ARCH = os.environ.get("AUTOTECH_ARCH", "resmemo")
+ARCH_LIST = ["res", "resmemo", "alex", "cameo"]
+MODEL_ARCH = os.environ.get("AUTOTECH_ARCH", "cameo")
 # Automatically gives 0 for resnet, 100 for alexnet, 200 for cnn1d, etc.!
 PORT_OFFSET = (ARCH_LIST.index(MODEL_ARCH) if MODEL_ARCH in ARCH_LIST else 0) * 100
 FIFO_DIR = f"/tmp/autotech/{MODEL_ARCH}"
@@ -59,6 +82,7 @@ FIFO_DIR = f"/tmp/autotech/{MODEL_ARCH}"
     - the pipe sends (1080 + 1080 + 1) * 4 bytes
     
 """
+
 
 # Training config
 device = "cuda" if is_available() else "cpu"
@@ -88,7 +112,10 @@ ppo_args: Dict[str, Any] = dict(
     verbose=1,
     normalize_advantage=True,
     device=device,
+    ent_coef=0.02,
+    clip_range=0.15,
 )
+
 
 
 # Common extractor shared between the policy and value networks
@@ -97,6 +124,7 @@ EXTRACTOR_CLASSES = {
     "res": CNN1DResNetExtractor,
     "alex": CNN1DAlexNetExtractor,
     "resmemo": CNN1DResNetExtractorMemory,
+    "cameo" : CameraOnlyExtractor,
 }
 try:
     ExtractorClass = EXTRACTOR_CLASSES[MODEL_ARCH]
@@ -105,40 +133,42 @@ except KeyError as exc:
         f"Unsupported AUTOTECH_ARCH {MODEL_ARCH!r}; expected one of {ARCH_LIST}"
     ) from exc
 context_size = ExtractorClass.context_size
+
+# Lidar measurements
 lidar_horizontal_resolution = ExtractorClass.lidar_horizontal_resolution
+
+# Camera measurements
 camera_horizontal_resolution = ExtractorClass.camera_horizontal_resolution
 sensor_channel_count = 1 + (camera_horizontal_resolution != 0)
+camera_vertical_resolution = ExtractorClass.camera_vertical_resolution
+
 n_sensors = ExtractorClass.n_sensors
+active_obs = ExtractorClass.active_obs
+
+camera_data_size = (
+    camera_horizontal_resolution * camera_vertical_resolution * 3
+    if "Lidar" not in active_obs
+    else camera_horizontal_resolution
+)
 # Master registry of every possible observation field and its 1-frame length
 OBS_SPECS = {
     "Collision": n_sensors,
     "Lidar": lidar_horizontal_resolution,
-    "Cam": camera_horizontal_resolution,
+    "Cam": camera_data_size,
     # "Internal_Speed": 1,  # Future wheel-encoder speed from Webots
     "Speed_Cmd": 1,       # Self-known in VehicleEnv
     "Steer_Cmd": 1,       # Self-known in VehicleEnv
     #"Internal_Speed": 1,
     #"Internal_Steer": 1,
 }
-active_obs = [
-    "Collision",
-    "Lidar",
-    "Cam",
-    "Speed_Cmd",
-    "Steer_Cmd",
-    #"Internal_Speed",
-    #"Internal_Steer",
-    ]
 obs_size = sum(OBS_SPECS[k] for k in active_obs)
 
-
-
 if (
-    lidar_horizontal_resolution != camera_horizontal_resolution
-    and camera_horizontal_resolution != 0
+    "Lidar" in active_obs
+    and camera_vertical_resolution > 1
 ):
     raise NotImplementedError(
-        "Unhomogenous lidar and camera shape is only supported if camera_horizontal_resolution == 0"
+        "Image input does not accept lidar"
     )
 
 # Architecture of the model
@@ -146,11 +176,11 @@ policy_kwargs: Dict[str, Any] = dict(
     features_extractor_class=ExtractorClass,
     activation_fn=nn.ReLU,
     # Architecture of the MLP heads for the Value and Policy networks
-    net_arch=[64, 64],
-    share_features_extractor=True,
+    net_arch=[64, 64]
 )
 
 
+
 # Logging config
-LOG_LEVEL = logging.INFO
+LOG_LEVEL = logging.ERROR  # Available levels: DEBUG, INFO, WARNING, ERROR, CRITICAL, NOTSET
 FORMATTER = logging.Formatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s")

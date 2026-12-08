@@ -5,12 +5,20 @@ from stable_baselines3.common.torch_layers import BaseFeaturesExtractor
 
 
 class CNN1DResNetExtractor(BaseFeaturesExtractor):
-    context_size = 1
     lidar_horizontal_resolution = 1024
     camera_horizontal_resolution = 1024
+    camera_vertical_resolution = 1
     n_sensors = 1
     wheelbase = 0.257  # meters
     dt = 0.025         # matches Webots basicTimeStep (25 ms)
+
+    active_obs = [
+        "Collision",
+        "Lidar",
+        "Cam",
+        "Steer_Cmd",
+        "Speed_Cmd",
+    ]
 
     # just an alias to avoid confusion because
     # the lidar and camera have the same resolution
@@ -20,6 +28,16 @@ class CNN1DResNetExtractor(BaseFeaturesExtractor):
         self,
         space: spaces.Dict,
     ):
+        if (
+            "Lidar" in space.spaces
+            and "Cam" in space.spaces
+            and self.camera_horizontal_resolution != 0
+            and getattr(self, "camera_vertical_resolution", 1) == 1
+            and self.lidar_horizontal_resolution != self.camera_horizontal_resolution
+        ):
+            raise NotImplementedError(
+                "Unhomogenous lidar and camera shape is only supported if camera_horizontal_resolution == 0"
+            )
 
         self.use_sg_velocity = self.context_size >= 5
         self.use_controls = "Speed_Cmd" in space.spaces and "Steer_Cmd" in space.spaces

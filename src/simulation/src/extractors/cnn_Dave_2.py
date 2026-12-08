@@ -30,15 +30,32 @@ class DAVE2Extractor(BaseFeaturesExtractor):
 
     features_dim_out = 10
 
-    input_type = "LiDAR+Camera"
+    active_obs = [
+        "Collision",
+        "Lidar",
+        "Cam",
+        "Steer_Cmd",
+        "Speed_Cmd",
+    ]
 
     def __init__(
         self,
-        space: spaces.Box,
+        space: spaces.Dict,
         device: str = "cpu",
     ):
-        n_sensors, horizontal_resolution = space.shape
-        in_channels = n_sensors
+        if (
+            "Lidar" in space.spaces
+            and "Cam" in space.spaces
+            and self.camera_horizontal_resolution != 0
+            and getattr(self, "camera_vertical_resolution", 1) == 1
+            and self.lidar_horizontal_resolution != self.camera_horizontal_resolution
+        ):
+            raise NotImplementedError(
+                "Unhomogenous lidar and camera shape is only supported if camera_horizontal_resolution == 0"
+            )
+
+        in_channels = int("Lidar" in space.spaces) + int("Cam" in space.spaces and self.camera_horizontal_resolution != 0)
+        horizontal_resolution = self.horizontal_resolution
 
         conv = nn.Sequential(
             # shape = [batch_size, n_sensors, 1024]
@@ -87,8 +104,13 @@ class DAVE2Extractor(BaseFeaturesExtractor):
         self.net = nn.Sequential(conv, fc)
         self.net.train()
 
-    def forward(self, observations: torch.Tensor) -> torch.Tensor:
-        return self.net(observations)
+    def forward(self, observations: dict[str, torch.Tensor]) -> torch.Tensor:
+        from simulation import config as c
+
+        lidar = torch.clamp(observations["Lidar"][:, -1, :], 0.0, c.lidar_max_range) / c.lidar_max_range
+        cam = observations["Cam"][:, -1, :]
+        x = torch.stack([lidar, cam], dim=1)  # [B, 2, 1024]
+        return self.net(x)
 
 
 # Usage with SB3:

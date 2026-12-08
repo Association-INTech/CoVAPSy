@@ -7,6 +7,9 @@ from simulation import config as c
 
 from simulation import VehicleEnv
 
+#os.environ["__NV_PRIME_RENDER_OFFLOAD"] = "1"
+#os.environ["__GLX_VENDOR_LIBRARY_NAME"] = "nvidia"
+
 if __name__ == "__main__":
     print("[1/4] Importing PyTorch, Stable-Baselines3 & PitWall...", flush=True)
     from stable_baselines3 import PPO, SAC
@@ -14,7 +17,7 @@ if __name__ == "__main__":
     from simulation import config as c
     from utils import onnx_utils
 
-    PITWALL_DIR = Path(__file__).resolve().parents[4] / "PitWall"
+    PITWALL_DIR = Path(__file__).resolve().parents[3] / "PitWall"
     sys.path.insert(0, str(PITWALL_DIR))
     from sb3_callback import TelemetryCallback
 
@@ -23,8 +26,7 @@ if __name__ == "__main__":
 
     algo = "SAC" if c.continuous_actions else "PPO"
     model_name = f"{algo}_{c.ExtractorClass.__name__}"
-    if c.context_size > 1:
-        model_name += f"context_{c.context_size}"
+    model_name += f"context_{c.context_size}"
 
     telemetry_cb = TelemetryCallback(
         run_name=f"{algo}_{c.MODEL_ARCH}_ctx{c.context_size}",

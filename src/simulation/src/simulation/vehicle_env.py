@@ -100,7 +100,7 @@ class VehicleEnv(gym.Env):
             proc = subprocess.Popen(
                 [
                     "webots",
-                    f"{webots_path}/worlds/track{map_idx}.wbt",
+                    f"{webots_path}/worlds/piste{map_idx}.wbt",
                     "--mode=fast",
                     "--minimize",
                     "--batch",
@@ -163,7 +163,7 @@ class VehicleEnv(gym.Env):
         info = {
             "sim_rank": self.simulation_rank,
             "vehicle_rank": self.vehicle_rank,
-            "map": f"track{c.map_id}",
+            "map": f"piste{c.map_id}",
         }
         obs = {key: self.obs_context[key].copy() for key in c.active_obs}
         #self.log.info("reset finished\n")
@@ -171,20 +171,24 @@ class VehicleEnv(gym.Env):
 
     def step(self, action: ActType):
         #self.log.info("Starting step")
-        #self.log.info(f"sending {action=}")
-        self.fifo_w.write(action.tobytes())
+        #self.log.info("sending action=%r", action)
+        action_bytes = action.tobytes()
+        self.fifo_w.write(action_bytes)
+
         self.fifo_w.flush()
         # communication with the supervisor
         #self.log.info(f"Waiting for (obs, reward, done, truncated) from SUPERVISOR_{self.simulation_rank}_{self.vehicle_rank}")
+        obs_size = np.dtype(np.float32).itemsize * c.obs_size
+        observation_bytes = read_exact(
+                        self.fifo_r,
+                        obs_size,
+                        "Observation from Webots supervisor",
+                    )
         cur_state = np.frombuffer(
-            read_exact(
-                self.fifo_r,
-                np.dtype(np.float32).itemsize * c.obs_size,
-                "Observation from Webots supervisor",
-            ),
+            observation_bytes,
             dtype=np.float32,
         )
-        #self.log.info(f"received {cur_state=}")
+        #self.log.info("received cur_state=%r", cur_state)
         reward = np.frombuffer(
             read_exact(
                 self.fifo_r,
@@ -222,15 +226,45 @@ class VehicleEnv(gym.Env):
                 ),
                 dtype=np.float32,
             )
-
         obs = self._append_observation(cur_state)
+
+        # if c.input_type == "LiDAR":
+        #     lidar_obs = cur_state[: c.lidar_horizontal_resolution]
+        #     lidar_obs = np.clip(lidar_obs, 0.0, c.lidar_max_range)
+        #     lidar_obs = lidar_obs / c.lidar_max_range
+        #     frame = lidar_obs[None, :]
+
+        #     self.log.info("step over")
+        #     return self._with_context(frame), reward, done, truncated, info
+
+        # elif c.input_type == "LiDAR+Camera":
+        #     lidar_obs = cur_state[: c.lidar_horizontal_resolution]
+        #     lidar_obs = np.clip(lidar_obs, 0.0, c.lidar_max_range)
+        #     lidar_obs = lidar_obs / c.lidar_max_range
+
+        #     camera_obs = cur_state[c.lidar_horizontal_resolution :]
+
+        #     frame = np.stack([lidar_obs, camera_obs], axis=0)
+
+        #     self.log.info("step over")
+        #     return self._with_context(frame), reward, done, truncated, info
+
+        # elif c.input_type == "image":
+        #     camera_obs = cur_state[c.lidar_horizontal_resolution :]
+        #     camera_obs = camera_obs.reshape(
+        #         c.camera_vertical_resolution,
+        #         c.camera_horizontal_resolution,
+        #         3,
+        #     )
+        #     # obs = camera_obs.transpose(2, 0, 1) / 255.0
         info = {
             "sim_rank": self.simulation_rank,
             "vehicle_rank": self.vehicle_rank,
-            "map": f"track{c.map_id}",
+            "map": f"piste{c.map_id}",
         }
         if c.n_stupid_vehicles > 0:
             info["bot_cp_deltas"] = bot_cp_deltas.tolist()
         #self.log.info("step over")
 
         return obs, reward, done, truncated, info
+

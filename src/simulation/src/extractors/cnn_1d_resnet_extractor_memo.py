@@ -8,9 +8,17 @@ class CNN1DResNetExtractorMemory(BaseFeaturesExtractor):
     context_size = 5
     lidar_horizontal_resolution = 1024
     camera_horizontal_resolution = 1024
+    camera_vertical_resolution = 1
     n_sensors = 1
     wheelbase = 0.257  # meters
     dt = 0.025         # matches Webots basicTimeStep (25 ms)
+
+    active_obs = [
+        "Lidar",
+        "Cam",
+        "Steer_Cmd",
+        "Speed_Cmd",
+    ]
 
     # just an alias to avoid confusion because
     # the lidar and camera have the same resolution
@@ -20,6 +28,16 @@ class CNN1DResNetExtractorMemory(BaseFeaturesExtractor):
         self,
         space: spaces.Dict,
     ):
+        if (
+            "Lidar" in space.spaces
+            and "Cam" in space.spaces
+            and self.camera_horizontal_resolution != 0
+            and getattr(self, "camera_vertical_resolution", 1) == 1
+            and self.lidar_horizontal_resolution != self.camera_horizontal_resolution
+        ):
+            raise NotImplementedError(
+                "Unhomogenous lidar and camera shape is only supported if camera_horizontal_resolution == 0"
+            )
 
         self.use_sg_velocity = self.context_size >= 5
         self.use_controls = "Speed_Cmd" in space.spaces and "Steer_Cmd" in space.spaces
@@ -90,8 +108,8 @@ class CNN1DResNetExtractorMemory(BaseFeaturesExtractor):
         spatial_in = torch.stack(channels, dim=1)  # [B, C, W]
         features = self.spatial_proj(self.net(spatial_in)) # [B, 2048] -> [B, 64]
         if self.use_controls:
-            speed_cmd_mps = observations["Speed_Cmd"][:, :, 0] / 3.6  # [B, T] (all 5 frames!)
-            steer_cmd = observations["Steer_Cmd"][:, :, 0]            # [B, T] (all 5 frames!)
+            speed_cmd_mps = observations["Speed_Cmd"][:, :, 0] / 3.6  # [B, T] (all 5 frames)
+            steer_cmd = observations["Steer_Cmd"][:, :, 0]            # [B, T] (all 5 frames)
             all_speed_norm = speed_cmd_mps / 2.5                      # [B, 5]
             all_steer_norm = steer_cmd / 0.4                          # [B, 5]
             if self.context_size >= 2:

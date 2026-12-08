@@ -9,7 +9,6 @@ import onnxruntime as ort
 import simulation.config as c
 from extractors import (  # noqa: F401
     CNN1DResNetExtractor,
-    TemporalResNetExtractor,
 )
 from simulation import VehicleEnv
 from utils import run_onnx_model

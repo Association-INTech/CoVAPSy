@@ -23,6 +23,17 @@ class CNN1DAlexNetExtractor(BaseFeaturesExtractor):
         space: spaces.Box,
         device: str = "cpu",
     ):
+        if (
+            "Lidar" in space.spaces
+            and "Cam" in space.spaces
+            and self.camera_horizontal_resolution != 0
+            and getattr(self, "camera_vertical_resolution", 1) == 1
+            and self.lidar_horizontal_resolution != self.camera_horizontal_resolution
+        ):
+            raise NotImplementedError(
+                "Unhomogenous lidar and camera shape is only supported if camera_horizontal_resolution == 0"
+            )
+
         self.use_sg_velocity = self.context_size >= 5
         self.use_controls = "Speed_Cmd" in space.spaces and "Steer_Cmd" in space.spaces
         in_channels = (1 + int(self.use_sg_velocity)) + (self.camera_horizontal_resolution != 0)

@@ -8,6 +8,7 @@ from vehicle import Driver
 
 from simulation import config as c
 from utils.fifo import FifoClosedError, read_exact
+from utils.camera import camera_color_profile
 from utils.simulation_rank import get_simulation_rank
 
 FOV_DEG = 270
@@ -35,17 +36,36 @@ class State(Enum):
 def track_score(cam):
     """ > 0 : green rather on the right and red on the left
         < 0 : the opposite."""
-    if len(cam) == 0:
-        return 0.0
-    h = len(cam) // 2
-    return float((cam[h:].sum() - cam[:h].sum()) / len(cam))
-    
+    if "Lidar" in c.active_obs:
+        if len(cam) == 0:
+            return 0.0
+        h = len(cam) // 2  
+        return float((cam[h:].sum() - cam[:h].sum()) / len(cam))
+    else:
+        image = np.asarray(cam).reshape(
+            c.camera_horizontal_resolution,
+            c.camera_vertical_resolution,
+            3,
+        ).transpose(1, 0, 2)
+        profile = camera_color_profile(image)
+        middle = len(profile) // 2
 
-def too_close(lidar, dir):
+        left_score = profile[:middle].sum()
+        right_score = profile[middle:].sum()
+        colored_columns = np.count_nonzero(profile)
+
+        if colored_columns == 0:
+            return 0.0  # aucun marqueur détecté : direction indéterminée
+
+        return float((right_score - left_score) / np.abs(profile).sum())
+
+
+def too_close(lidar, direction):
+    #TODO : adapter a que la cam
     R = 2 # Minimum circle radius for the car to turn
     length = len(lidar)
     straight = lidar[length // 2]
-    if dir:
+    if direction:
         nearest = min(lidar[length // 2 :])
     else:
         nearest = min(lidar[: length // 2])
@@ -60,8 +80,6 @@ def too_close(lidar, dir):
     L = R * (1 - np.sin(theta))
     return nearest < L
 
-
-
 class VehicleDriver(Driver):
     """
     This class is a subclass of the Driver class and is used to control the vehicle.
@@ -74,6 +92,9 @@ class VehicleDriver(Driver):
 
         basicTimeStep = int(self.getBasicTimeStep())
         self.sensorTime = basicTimeStep // 4
+
+        self.v_min = V_MIN
+        self.v_max = V_MAX
         self.step_count = 0
 
         self.internal_observation = {
@@ -87,14 +108,16 @@ class VehicleDriver(Driver):
         self.crash_angle = np.degrees(np.arctan2(WIDTH_LIDAR_CAR, LENGTH_LIDAR_CAR)) 
         
         self.vehicle_rank = int(self.getName().split("_")[-1])
+
         # Lidar
-        self.lidar = cast(Lidar, self.getDevice("Hokuyo"))
-        self.lidar.enable(self.sensorTime)
-        self.lidar.enablePointCloud()
+        if "Lidar" in c.active_obs:
+            self.lidar = cast(Lidar, self.getDevice("Hokuyo"))
+            self.lidar.enable(self.sensorTime)
+            self.lidar.enablePointCloud()
 
         # Camera
         self.camera = cast(Camera, self.getDevice("RASPI_Camera_V2"))
-        self.camera.enable(self.sensorTime)
+        self.camera.enable(self.sensorTime // c.camera_refresh_rate_divider)
 
         # Checkpoint sensor
         self.touch_sensor = cast(TouchSensor, self.getDevice("touch_sensor"))
@@ -142,25 +165,39 @@ class VehicleDriver(Driver):
     def observe(self) -> Dict[str, np.ndarray]:
         # try:
         sensor_data = np.array([self.touch_sensor.getValue()], dtype=np.float32)
-        lidar_data = np.array(self.lidar.getRangeImage(), dtype=np.float32)
+        if "Lidar" not in c.active_obs:
+            # Keep the FIFO layout; the image policy does not use this zero-filled segment.
+            lidar_data = np.zeros(c.lidar_horizontal_resolution, dtype=np.float32)
+        else:
+            lidar_data = np.array(self.lidar.getRangeImage(), dtype=np.float32)
 
         if c.camera_horizontal_resolution == 0:
             # empty array
             camera_data = np.zeros([0], dtype=np.float32)
         else:
-            camera_data = np.array(self.camera.getImageArray(), dtype=np.float32)
-            # shape = (camera_horizontal_resolution, 1, 3)
-            camera_data = camera_data.transpose(1, 2, 0)[0]
-            # shape = (3, 1080)
-            color = np.argmax(camera_data, axis=0)
-            camera_data = (
-                (color == 0).astype(np.float32) * -1
-                + (color == 1).astype(np.float32) * 1
-                + (color == 2).astype(np.float32) * 0
-            )
-            # red   -> -1
-            # green -> 1
-            # blue  -> 0
+            if "Lidar" not in c.active_obs:
+                camera_dt = self.camera.getImage()
+                img = np.frombuffer(camera_dt, dtype=np.uint8).reshape((self.camera.getHeight(), self.camera.getWidth(), 4))
+                camera_data = img[:, :, 2::-1].astype(np.float32)
+                camera_data = camera_data.reshape(-1)
+                #shape = (camera_horizontal_resolution * camera_vertical_resolution * 3)
+            else :
+                camera_dt = self.camera.getImage()
+                img = np.frombuffer(camera_dt, dtype=np.uint8).reshape((self.camera.getHeight(), self.camera.getWidth(), 4))
+                camera_data = img[:, :, 2::-1].transpose(1, 2, 0).astype(np.float32)
+                # shape = (camera_horizontal_resolution, 1, 3)
+                camera_data = camera_data.transpose(1, 2, 0)[0]
+                # shape = (3, 1080)
+                #camera_data = camera_color_profile(camera_data)
+                color = np.argmax(camera_data, axis=0)
+                camera_data = (
+                    (color == 0).astype(np.float32) * -1
+                    + (color == 1).astype(np.float32) * 1
+                    + (color == 2).astype(np.float32) * 0
+                )
+                # red   -> -1
+                # green -> 1
+                # blue  -> 0
 
         return {
             "Collision": sensor_data,
@@ -171,7 +208,7 @@ class VehicleDriver(Driver):
         }
 
         # except:
-        #     # In case of no lidar return
+        #     # In case of no lidar returncamera_horizontal_resolution, camera_v
         #     return (
         #         np.array(self.touch_sensor.getValue(), dtype=np.float32),
         #         np.zeros(self.lidar.getNumberOfPoints(), dtype=np.float32),
@@ -231,9 +268,9 @@ class VehicleDriver(Driver):
         obs = self.observe()
         self.last_obs = obs
 
-        if self.crash() and self.state == State.AI: # TODO : Vérifier si le STATE.AI est utile ou non
-            self.log.info("Crash détécté")
-            self.state = State.BACK
+        # if c.input_type != "image" and self.crash() and self.state == State.AI: # TODO : Vérifier si le STATE.AI est utile ou non
+        #     self.log.info("Crash détécté")
+        #     self.state = State.BACK
 
         # self.log.info(f"observed {obs=}")
         self._send_observation(obs)
@@ -333,6 +370,11 @@ class VehicleDriver(Driver):
 
         # Wrong direction
         if self.wrong_count >= WRONG_STEPS:
+            if "Lidar" not in c.active_obs:
+                self.log.info("U-turn recovery skipped in image-only mode")
+                self.wrong_count = 0
+                return
+
             lidar = np.clip(self.last_obs["Lidar"], 0, 10)
             h = len(lidar) // 2
             # Make a U-turn to the clearest side
