@@ -55,7 +55,7 @@ def create_nodes():
             lidar_horizontal_resolution {c.lidar_horizontal_resolution}
             camera_horizontal_resolution {c.camera_horizontal_resolution or 1}
             camera_vertical_resolution {c.camera_vertical_resolution or 1}
-            translation {get_checkpoints()[i].x0} {get_checkpoints()[i].y0} 0.0
+            translation {get_checkpoints()[i].x0} {get_checkpoints()[i].y0} 0.0392
             rotation 0.0 0.0 1.0 {get_checkpoints()[i].theta}
         }}
         """
@@ -70,8 +70,9 @@ def create_nodes():
             lidar_horizontal_resolution {c.lidar_horizontal_resolution}
             camera_horizontal_resolution {c.camera_horizontal_resolution or 1}
             camera_vertical_resolution {c.camera_vertical_resolution or 1}
-            translation {get_checkpoints()[i].x0} {get_checkpoints()[i].y0} 0.0
+            translation {get_checkpoints()[i].x0} {get_checkpoints()[i].y0} 0.0392
             rotation 0.0 0.0 1.0 {get_checkpoints()[i].theta}
+        }}
         """
         root_children_field.importMFNodeFromString(-1, proto_string)
 

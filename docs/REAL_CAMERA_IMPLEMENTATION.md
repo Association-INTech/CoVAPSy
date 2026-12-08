@@ -102,7 +102,7 @@ assert wire_observation.shape == (60_001,)
 # and normalizes 8-bit pixel values to [0, 1].
 camera_flat = wire_observation[1:]
 model_observation = (
-    camera_flat.reshape(100, 200, 3).transpose(2, 0, 1) / 255.0
+    camera_flat.reshape(100, 200, 3).transpose(2, 0, 1)
 ).astype(np.float32)
 assert model_observation.shape == (3, 100, 200)
 assert model_observation[:, 50, 100].tolist() == [1.0, 0.0, 0.0]
