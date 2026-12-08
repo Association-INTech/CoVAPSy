@@ -1,9 +1,17 @@
 CRASH_MARGIN = 0.01
-CRASH_COOLDOWN = 1.0
+CRASH_COOLDOWN = 1.0 # s, minimal time between the end of a maneuver and the next one
 CRASH_MAX_DURATION = 3.0 # s
 TOF_REAR_STOP = 9
-BACK_SPEED = 2000
+BACK_SPEED = -2000 # mm/s, must be negative to go backward
 FORWARD_SPEED = 2000
+
+# Lidar
+LIDAR_N_RAYS = 1081 # maybe 1080
+
+# Crash confirmation
+CRASH_DETECTION_PERIOD = 0.05 # s
+CRASH_CONSECUTIVE_DETECTIONS = 3 # number of consecutive detections needed to declare a crash
+CRASH_STALL_SPEED = 200 # mm/s, measured speed under which the car is considered stuck
 
 # Car geometry
 LIDAR_X = 0.195

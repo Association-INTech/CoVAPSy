@@ -132,7 +132,7 @@ class BackendAPI(Program):
                 "car_control": prog_name,
                 "program_id": last_ctrl,
                 "tof": self.server.tof.distance,
-                "crashed": self.server.crash_car.crashed,
+                "crashed": getattr(self.server.crash_car, "crashed", False),
                 "camera_red_or_green": self.server.camera_red_or_green.is_reverse,
             },
             "timestamp": time.time(),

@@ -49,6 +49,10 @@ from high_level.autotech_back_constant import (
     CRASH_CORNER_REALIGN_TIME,
     CRASH_FRONT_BACK_TIME,
     CRASH_FRONT_REALIGN_TIME,
+    LIDAR_N_RAYS,
+    CRASH_DETECTION_PERIOD,
+    CRASH_CONSECUTIVE_DETECTIONS,
+    CRASH_STALL_SPEED,
 )
 
 GREEN_WALL_SIDE = 1 # +1 = gauche, -1 = droite, TODO : le calculer manuellement grace a la camera au debut de la course
@@ -61,7 +65,7 @@ from .utils import Driver
 class Crashcar :
     ZONE_0 = {  # Right side
         "x_min": BOX_REAR_X - CRASH_MARGIN, "x_max": X_WHEELS,
-        "y_min": -(BOX_HALF_WIDTH + CRASH_MARGIN), "y_max": (BOX_HALF_WIDTH - CRASH_MARGIN),
+        "y_min": -(BOX_HALF_WIDTH + CRASH_MARGIN), "y_max": -(BOX_HALF_WIDTH - CRASH_MARGIN),
     }
     ZONE_1 = {  # Front right corner (wheel)
         "x_min": X_WHEELS, "x_max": BOX_FRONT_X + CRASH_MARGIN,
@@ -77,14 +81,8 @@ class Crashcar :
     }
     ZONE_4 = {  # Left side
         "x_min": BOX_REAR_X - CRASH_MARGIN, "x_max": X_WHEELS,
-        "y_min": -1*(BOX_HALF_WIDTH - CRASH_MARGIN), "y_max": (BOX_HALF_WIDTH + CRASH_MARGIN),
+        "y_min": (BOX_HALF_WIDTH - CRASH_MARGIN), "y_max": (BOX_HALF_WIDTH + CRASH_MARGIN),
     }
-
-    #{'x_min': -0.17, 'x_max': 0.225, 'y_min': -0.193, 'y_max': -0.007000000000000006}
-    #{'x_min': 0.225, 'x_max': 0.42500000000000004, 'y_min': -0.193, 'y_max': -0.06}
-    #{'x_min': 0.255, 'x_max': 0.47500000000000003, 'y_min': -0.06, 'y_max': 0.06}
-    #{'x_min': 0.225, 'x_max': 0.42500000000000004, 'y_min': 0.06, 'y_max': 0.193}
-    #{'x_min': -0.17, 'x_max': 0.225, 'y_min': -0.007000000000000006, 'y_max': 0.193}
 
     ZONES = (ZONE_0, ZONE_1, ZONE_2, ZONE_3, ZONE_4)
 
@@ -157,15 +155,22 @@ class Crashcar :
         while self.server.lidar is None:
             self.log.debug("Lidar not yet ready for crash detection")
             time.sleep(0.1)
+        consecutive = 0
         while True:
             try:
-                crashed, zone = self.detect(np.asarray(self.server.lidar.r_distance) / 1000)
+                detected, zone = self.detect(np.asarray(self.server.lidar.r_distance) / 1000)
             except Exception as e:
                 self.log.error(f"Crash detection error: {e}")
-                crashed, zone = False, None
-            self.crash_zone = zone
-            self.crashed = crashed
-            time.sleep(CRASH_COOLDOWN)  # time between two crash detections
+                detected, zone = False, None
+            # A crash is only declared after CRASH_CONSECUTIVE_DETECTIONS detections in a row (filters the Lidar noise)
+            consecutive = consecutive + 1 if detected else 0
+            if consecutive >= CRASH_CONSECUTIVE_DETECTIONS:
+                self.crash_zone = zone
+                self.crashed = True
+            else:
+                self.crash_zone = None
+                self.crashed = False
+            time.sleep(CRASH_DETECTION_PERIOD)  # time between two crash detections
 
 
 class Car:
@@ -392,26 +397,26 @@ class Car:
 #            self.reverse_car()
 
         crash_car = self.server.crash_car
-        crash_zone = crash_car.crash_zone 
+        crash_zone = crash_car.crash_zone
+
+        stalled = (
+            self.target_speed > 0
+            and abs(self.server.arduino_I2C.current_speed) < CRASH_STALL_SPEED
+        )
 
         if (
             self.state == 0
             and crash_car.crashed
             and crash_zone is not None
-            and self.server.arduino_I2C.current_speed < 1000
+            and stalled
             and time.time() - self.last_maneuver_end > CRASH_COOLDOWN
         ):
             self.start_maneuver(crash_zone, lidar_data_m)
 
         if self.state == 1:
-            self.run_maneuver()
+            self.direction, self.target_speed = self.run_maneuver()
         else:
-            self.driving(lidar_data_m, camera_data)
-
-        self.direction, self.target_speed = 0, 0
-
-        self.log.info(f"Zone 0 : {crash_car.last_ratios[0]:.3f}")
-        time.sleep(0.1)
+            self.direction, self.target_speed = self.driving(lidar_data_m, camera_data)
 
 
 class AIProgram(Program):
@@ -439,7 +444,6 @@ class AIProgram(Program):
     def target_speed(self) -> float:
         if self.GR86 is None:
             return 0.0
-        self.log.info(f"target_speed lu par le serveur: {self.GR86.target_speed}")
         return self.GR86.target_speed
 
     @property
@@ -467,7 +471,7 @@ class AIProgram(Program):
 
         self.GR86 = Car(driving_strategy, self.server)
 
-        self.server.crash_car = Crashcar(LIDAR_RESOLUTION, np.deg2rad(FOV_DEG), self.server)
+        self.server.crash_car = Crashcar(LIDAR_N_RAYS, np.deg2rad(FOV_DEG), self.server)
         Thread(target=self.server.crash_car.has_Crashed, daemon=True).start()
 
     def start(self, model_give: Optional[str] = None) -> None:

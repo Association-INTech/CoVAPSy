@@ -72,7 +72,7 @@ class Server:
         self.initialization_module = self.programs[
             1
         ]  # the initialization program is the second in the list
-        self.crash_car = CrashCar(self)
+        self.crash_car = None 
         self.camera_red_or_green = Camera_red_or_green(self)
 
         self.log.debug("Programs ready: %s", [type(p).__name__ for p in self.programs])
