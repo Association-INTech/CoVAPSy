@@ -45,7 +45,7 @@ n_actions_speed = 16
 lidar_max_range = 12.0
 v_min = 1.0
 v_max = 9.0
-target_speed = 5.0  # m/s
+target_speed = 2.5  # m/s
 
 # Rewards
 speed_factor = 2.0  # reward for maintaining target speed

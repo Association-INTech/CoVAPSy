@@ -17,7 +17,7 @@ class PlotModelIO(BaseCallback):
 
     def __init__(self, verbose=0):
         super().__init__(verbose)
-        n_plots = 5 if c.input_type == "image" else 4
+        n_plots = 5 if "Lidar" in c.active_obs else 4
         self.fig, self.ax = plt.subplots(n_plots, 1, figsize=(10, 2 * n_plots))
 
         # Steering bars

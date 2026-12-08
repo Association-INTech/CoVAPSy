@@ -181,6 +181,9 @@ class Driver:
             return self.ai_update_lidar_camera(lidar_data, camera_data)
         return self.ai_update_lidar(lidar_data)
 
+    def omniscient(self, lidar_data: np.ndarray, camera_data: np.ndarray) -> Tuple[float, float]:
+        return self.ai_update_lidar_camera(lidar_data, camera_data)
+
     def get_nb_inputs(self) -> int:
         if not self._loaded:
             raise RuntimeError("Driver not initialized (AI model not loaded)")

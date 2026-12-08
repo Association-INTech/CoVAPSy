@@ -116,8 +116,9 @@ class VehicleDriver(Driver):
             self.lidar.enablePointCloud()
 
         # Camera
-        self.camera = cast(Camera, self.getDevice("RASPI_Camera_V2"))
-        self.camera.enable(self.sensorTime // c.camera_refresh_rate_divider)
+        if c.camera_horizontal_resolution > 1:
+            self.camera = cast(Camera, self.getDevice("RASPI_Camera_V2"))
+            self.camera.enable(self.sensorTime // c.camera_refresh_rate_divider)
 
         # Checkpoint sensor
         self.touch_sensor = cast(TouchSensor, self.getDevice("touch_sensor"))
@@ -175,15 +176,18 @@ class VehicleDriver(Driver):
             # empty array
             camera_data = np.zeros([0], dtype=np.float32)
         else:
+            H = self.camera.getHeight()
+            W = self.camera.getWidth()
             if "Lidar" not in c.active_obs:
                 camera_dt = self.camera.getImage()
-                img = np.frombuffer(camera_dt, dtype=np.uint8).reshape((self.camera.getHeight(), self.camera.getWidth(), 4))
-                camera_data = img[:, :, 2::-1].astype(np.float32)
+                img = np.frombuffer(camera_dt, dtype=np.uint8).reshape(-1, H, W, 3).permute(0, 3, 1, 2)
+                camera_data = img[0, :, 2::-1].T.astype(np.float32)
+                # shape = (3, 1080)
                 camera_data = camera_data.reshape(-1)
                 #shape = (camera_horizontal_resolution * camera_vertical_resolution * 3)
             else :
                 camera_dt = self.camera.getImage()
-                img = np.frombuffer(camera_dt, dtype=np.uint8).reshape((self.camera.getHeight(), self.camera.getWidth(), 4))
+                img = np.frombuffer(camera_dt, dtype=np.uint8).reshape((H, W, 4))
                 camera_data = img[:, :, 2::-1].transpose(1, 2, 0).astype(np.float32)
                 # shape = (camera_horizontal_resolution, 1, 3)
                 camera_data = camera_data.transpose(1, 2, 0)[0]
@@ -267,11 +271,6 @@ class VehicleDriver(Driver):
 
         obs = self.observe()
         self.last_obs = obs
-
-        # if c.input_type != "image" and self.crash() and self.state == State.AI: # TODO : Vérifier si le STATE.AI est utile ou non
-        #     self.log.info("Crash détécté")
-        #     self.state = State.BACK
-
         # self.log.info(f"observed {obs=}")
         self._send_observation(obs)
         return 0

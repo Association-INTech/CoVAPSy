@@ -14,6 +14,7 @@ class CNN1DResNetExtractorMemory(BaseFeaturesExtractor):
     dt = 0.025         # matches Webots basicTimeStep (25 ms)
 
     active_obs = [
+        "Collision",
         "Lidar",
         "Cam",
         "Steer_Cmd",
