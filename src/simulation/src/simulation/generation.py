@@ -1,4 +1,4 @@
-import matplotlib.pyplot as plt
+#import matplotlib.pyplot as plt
 import numpy as np
 import secrets
 import json
@@ -405,7 +405,7 @@ def place(corners,color):
 
 
 
-
+"""
 
 def afficher_blocs(blocs, ax=None):
     import matplotlib.patches as patches
@@ -486,6 +486,9 @@ def afficher_piste(coins):
     plt.axis('equal')
     plt.show()
 
+    """
+
+    
 def blocks_to_wbt(blocs):
     center = {0: (0.5, 0.5), 1: (0.5, -0.5), 2: (-0.5, -0.5), 3: (-0.5, 0.5)}
     rotation = {0: 0.0, 1: -math.pi / 2, 2: math.pi, 3: math.pi / 2}
@@ -703,5 +706,5 @@ DEF WorldInit Robot {{
 
 if __name__ == "__main__":
     seed, corners, red_blocks, green_blocks = generate_map()
-    afficher_piste(corners)
-    afficher_blocs(red_blocks)
+    #afficher_piste(corners)
+    #afficher_blocs(red_blocks)
