@@ -1,4 +1,4 @@
-#import matplotlib.pyplot as plt
+import matplotlib.pyplot as plt
 import numpy as np
 import secrets
 import json
@@ -359,9 +359,10 @@ def red_corner(coins):
 
         gauche_sortie = [-exit[1] / ns, exit[0] / ns]
 
-        x = coins[i][0] + (gauche_entrée[0] + gauche_sortie[0]) * track_width
-
-        y = coins[i][1] + (gauche_entrée[1] + gauche_sortie[1]) * track_width
+        w_in  = widths[(i - 1) % len(coins)] if widths else track_width
+        w_out = widths[i] if widths else track_width
+        x = coins[i][0] + gauche_entrée[0] * w_in + gauche_sortie[0] * w_out
+        y = coins[i][1] + gauche_entrée[1] * w_in + gauche_sortie[1] * w_out
 
         rouge.append([x, y])
 
@@ -405,7 +406,7 @@ def place(corners,color):
 
 
 
-"""
+
 def afficher_blocs(blocs, ax=None):
     import matplotlib.patches as patches
 
@@ -484,7 +485,7 @@ def afficher_piste(coins):
     plt.plot(x_vert, y_vert, color="green")
     plt.axis('equal')
     plt.show()
-"""
+
 def blocks_to_wbt(blocs):
     center = {0: (0.5, 0.5), 1: (0.5, -0.5), 2: (-0.5, -0.5), 3: (-0.5, 0.5)}
     rotation = {0: 0.0, 1: -math.pi / 2, 2: math.pi, 3: math.pi / 2}
@@ -554,6 +555,8 @@ def blocks_to_wbt(blocs):
 
 corners=[[0,0]]
 track_width=1.0
+widths=None
+nb_zones_larges=2
 
 def create_checkpoints(corners):
     red = red_corner(corners)
@@ -602,10 +605,24 @@ def generate_map(seed=None,complexity=4,size=2):
         seed=secrets.randbelow(100)
     print(seed)
     np.random.seed(seed)
-
+    global widths
+    widths = None
     corners=[[0,0]]
     corners=gen_piste(complexity,size)
     corners=clean(corners)
+
+    widths = [1] * len(corners)
+    N = len(corners)
+    l = [abs(corners[(k+1)%N][0] - corners[k][0]) + abs(corners[(k+1)%N][1] - corners[k][1]) for k in range(N)]
+    possible = [k for k in range(N) if l[k] <= 2]
+    for k in range(nb_zones_larges):
+        n = np.random.randint(len(corners))
+        if not possible:
+            break
+        n = possible[np.random.randint(len(possible))]
+        widths[n] = 2
+        if not track_legal(corners):  
+            widths[n] = 1            
 
     red_corners = red_corner(corners)
     red_blocks=place(red_corners,'r')
@@ -686,5 +703,5 @@ DEF WorldInit Robot {{
 
 if __name__ == "__main__":
     seed, corners, red_blocks, green_blocks = generate_map()
-    #afficher_piste(corners)
-    # afficher_blocs(red_blocks)
+    afficher_piste(corners)
+    afficher_blocs(red_blocks)
