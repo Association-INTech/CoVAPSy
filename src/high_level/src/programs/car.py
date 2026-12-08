@@ -3,6 +3,7 @@ import os
 import time
 from threading import Thread
 from typing import Optional
+import cv2
 
 import numpy as np
 
@@ -174,18 +175,20 @@ class Crashcar :
 
 
 class Car:
-    def __init__(self, driving_strategy, server) -> None:
+    def __init__(self, driving_strategy, server, input_type) -> None:
         self.log = logging.getLogger(__name__)
         self.target_speed = 0  # Speed in millimeters per second
         self.direction = 0  # Steering angle in degrees
         self.server = server
         self.reverse_count = 0
         self.driving = driving_strategy
+        self.input_type = input_type  # "image" for the camera only car, otherwise Lidar + camera
         self.state = 0
         self.crash_time = time.time()
         self.times_not_working = time.time()
         self.stuck = 0
         self.not_working = False
+        self.reverse_turn_attempted = False
         self.maneuver = [] # liste d'étapes (direction, vitesse, durée)
         self.maneuver_step = 0
         self.maneuver_start = 0.0
@@ -376,7 +379,102 @@ class Car:
         self.log.info("Stopped moving forward after 1 second")
     """
 
+    #TODO : implement an actual back function that only relies on camera and not LiDAR
+    def back_camera(self):
+        if self.tof is None or self.tof.distance <= 20:
+            self.log.warning("Reverse skipped: rear ToF unavailable or obstacle too close")
+            self.state = 0
+            return 0, 0
+
+        self.log.info("Backing up briefly; camera policy will choose the next action")
+        self.direction = 0
+        self.target_speed = -500  # mm/s
+
+        deadline = time.monotonic() + 1.0
+        try:
+            while time.monotonic() < deadline:
+                if self.tof.distance <= 20:
+                    self.log.warning("Reverse stopped: rear obstacle too close")
+                    break
+                time.sleep(0.05)
+        finally:
+            self.stop()
+            self.state = 0
+
+        return 0, 0
+
+    def reverse_camera(self) -> None:
+        timeout = 5.0
+        deadline = time.monotonic() + timeout
+        self.log.info("Starting camera-guided U-turn")
+        self.direction = MAX_ANGLE
+        self.target_speed = 500  # mm/s
+        try:
+            while (
+                self.server.camera_red_or_green.is_reverse
+                and time.monotonic() < deadline
+            ):
+                time.sleep(0.05)
+            if self.server.camera_red_or_green.is_reverse:
+                self.log.warning("U-turn timed out before camera detected forward")
+            else:
+                self.log.info("U-turn complete; camera detected forward")
+        finally:
+            self.stop()
+
     def main(self) -> None:
+        if self.input_type == "image":
+            self.main_camera()
+        else:
+            self.main_lidar()
+
+    def main_camera(self) -> None:
+        """Camera only car (no Lidar)."""
+        if self.camera is None:
+            self.log.debug("Camera not yet ready")
+            return
+        camera_data = self.camera.get_last_image()  # retrieve camera data
+        # shape = (3, self.camera_vertical_resolution, self.camera_horizontal_resolution)
+        camera_data = camera_data.transpose(2, 0, 1).astype(np.float32) / 255.0
+
+        if self.server.arduino_I2C.current_speed == 0 and not self.not_working:
+            self.times_not_working = time.time()
+            self.not_working = True
+
+        if self.server.arduino_I2C.current_speed > 0:
+            self.not_working = False
+
+        if self.server.camera_red_or_green.is_reverse:
+            if not self.reverse_turn_attempted:
+                self.reverse_turn_attempted = True
+                self.reverse_camera()
+            else:
+                self.stop()
+            return
+        else:
+            self.reverse_turn_attempted = False
+        self.ancien_state = self.state
+
+        # TODO : camera only crash detection (the Lidar Crashcar is not created for this car)
+        crash_car = self.server.crash_car
+        if (
+            crash_car is not None
+            and crash_car.crashed
+            and self.server.arduino_I2C.current_speed < 1000
+        ):
+            self.crash_time = time.time()
+            self.state = 1
+
+        if self.state == 1:
+            self.direction, self.target_speed = self.back_camera()
+            if time.time() - self.crash_time > 2:
+                self.crash_time = time.time()
+                self.state = 0
+        else:
+            self.direction, self.target_speed = self.driving(camera_data)
+
+    def main_lidar(self) -> None:
+        """Car with Lidar + camera."""
         # retrieve lidar data. We only take the first 1080 values and ignore the last one for simplicity for the ai
         if self.camera is None or self.lidar is None:
             self.log.debug("Sensors not yet ready")
@@ -467,12 +565,17 @@ class AIProgram(Program):
         self.model = model
         self.driver.load_model(model)
 
-        driving_strategy = self.driver.omniscent
+        if self.driver.model_kind == "camera":
+            driving_strategy = self.driver.camera_only
+        else:
+            driving_strategy = self.driver.omniscent
 
-        self.GR86 = Car(driving_strategy, self.server)
+        self.GR86 = Car(driving_strategy, self.server, input_type=self.driver.input_type)
 
-        self.server.crash_car = Crashcar(LIDAR_N_RAYS, np.deg2rad(FOV_DEG), self.server)
-        Thread(target=self.server.crash_car.has_Crashed, daemon=True).start()
+        # Lidar crash detection only for the car with a Lidar (its thread would wait forever otherwise)
+        if self.driver.input_type != "image":
+            self.server.crash_car = Crashcar(LIDAR_N_RAYS, np.deg2rad(FOV_DEG), self.server)
+            Thread(target=self.server.crash_car.has_Crashed, daemon=True).start()
 
     def start(self, model_give: Optional[str] = None) -> None:
 
