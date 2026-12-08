@@ -126,14 +126,14 @@ class WebotsVehicleManager:
 
     # returns the lidar data of all vehicles
     def observe(self):
-        expected_bytes = np.dtype(np.float32).itemsize * c.observation_data_size
+        expected_bytes = np.dtype(c.observation_dtype).itemsize * c.observation_data_size
         self.log.info(
             "Waiting for obs from VEHICLE_%s_%s",
             self.simulation_rank,
             self.vehicle_rank,
         )
         obs_bytes = self.fifo_r.read(expected_bytes)
-        obs = np.frombuffer(obs_bytes, dtype=np.float32)
+        obs = np.frombuffer(obs_bytes, dtype=c.observation_dtype)
         self.log.debug("observing obs=%r", obs)
         return obs
 
@@ -160,7 +160,7 @@ class WebotsVehicleManager:
             vehicle.resetPhysics()
             self.log.info("vehicle reset done")
 
-        obs = np.zeros(c.observation_data_size, dtype=np.float32)
+        obs = np.zeros(c.observation_data_size, dtype=c.observation_dtype)
         info = {}
         return obs, info
 

@@ -86,7 +86,7 @@ class VehicleEnv(gym.Env):
                 c.camera_horizontal_resolution,
             )
             self.observation_space = gym.spaces.Box(
-                0.0, 1.0, shape=shape, dtype=np.float32
+                0, 255, shape=shape, dtype=np.uint8
             )
 
         self.action_space = gym.spaces.MultiDiscrete(
@@ -161,7 +161,7 @@ class VehicleEnv(gym.Env):
                     c.camera_vertical_resolution,
                     c.camera_horizontal_resolution,
                 ],
-                dtype=np.float32,
+                dtype=c.observation_dtype,
             )
 
         info = {}
@@ -183,11 +183,11 @@ class VehicleEnv(gym.Env):
             self.vehicle_rank,
         )
         observation_bytes = self.fifo_r.read(
-            np.dtype(np.float32).itemsize * c.observation_data_size
+            np.dtype(c.observation_dtype).itemsize * c.observation_data_size
         )
         cur_state = np.frombuffer(
             observation_bytes,
-            dtype=np.float32,
+            dtype=c.observation_dtype,
         )
         self.log.info("received cur_state=%r", cur_state)
         reward = np.frombuffer(
@@ -239,7 +239,7 @@ class VehicleEnv(gym.Env):
                 c.camera_horizontal_resolution,
                 3,
             )
-            obs = camera_obs.transpose(2, 0, 1) / 255.0
+            obs = camera_obs.transpose(2, 0, 1)
 
             self.log.info("step over")
 

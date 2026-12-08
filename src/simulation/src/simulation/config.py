@@ -2,6 +2,7 @@
 import logging
 from pathlib import Path
 from typing import Any, Dict
+import numpy as np
 
 import torch.nn as nn
 from torch.cuda import is_available
@@ -21,8 +22,8 @@ map_seed = None  # None: random seed
 complexity,size = 8, 3
   # compexity: higher = more turns, size: higher = basically more floor space occupied. Recommended: (4,2)
 n_map = 4
-n_simulations = 4
-n_vehicles = 4
+n_simulations = 1
+n_vehicles = 2
 n_stupid_vehicles = 0
 n_actions_steering = 16
 n_actions_speed = 16
@@ -51,16 +52,16 @@ device = "cuda" if is_available() else "cpu"
 save_dir = Path("~/.cache/autotech").expanduser()
 total_timesteps = 500_000
 ppo_args: Dict[str, Any] = dict(
-    n_steps=2**14,
-    n_epochs=4,
-    batch_size=2**5,
-    learning_rate=7.239904840471984e-05,
-    gamma=1- 0.004492404390159105,
-    verbose=1,
-    normalize_advantage=True,
-    device=device,
-    ent_coef=0.0001735993674923954,
-    clip_range=0.17747378510375375,
+  n_steps = 2**6,
+  gamma = 1 - 0.004492404390159105,
+  learning_rate = 7.239904840471984e-05,
+  ent_coef = 0.0001735993674923954,
+  n_epochs = 4,
+  batch_size = 2**5,
+  clip_range = 0.17747378510375375,
+  device = device,
+  normalize_advantage = True,
+  verbose = 1,
 )
 
 
@@ -81,6 +82,7 @@ camera_data_size = (
     else camera_horizontal_resolution
 )
 observation_data_size = n_sensors + lidar_horizontal_resolution + camera_data_size
+observation_dtype = np.uint8 if input_type == "image" else np.float32
 
 if (
     lidar_horizontal_resolution != camera_horizontal_resolution

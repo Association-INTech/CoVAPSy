@@ -98,14 +98,13 @@ class VehicleDriver(Driver):
 
         self.crash_distance = np.sqrt(WIDTH_LIDAR_CAR**2 + LENGTH_LIDAR_CAR**2) + 0.05 # TODO : mesurer la marge d'erreur
         self.crash_angle = np.degrees(np.arctan2(WIDTH_LIDAR_CAR, LENGTH_LIDAR_CAR)) 
-        
+
         self.vehicle_rank = int(self.getName().split("_")[-1])
 
         # Lidar
         if c.input_type != "image":
             self.lidar = cast(Lidar, self.getDevice("Hokuyo"))
             self.lidar.enable(self.sensorTime)
-            self.lidar.enablePointCloud()
 
         # Camera
         self.camera = cast(Camera, self.getDevice("RASPI_Camera_V2"))
@@ -170,7 +169,7 @@ class VehicleDriver(Driver):
                 img = np.frombuffer(self.camera.getImage(), dtype=np.uint8).reshape((self.camera.getHeight(), self.camera.getWidth(), 4))
                 #getImage() returns a 4-channel image (RGBA), but we only need the RGB channels. 
                 #reshape the image to (height, width, 4) 
-                camera_data = img[:, :, 2::-1].astype(np.float32)
+                camera_data = img[:, :, 2::-1]
                 #2::-1 picks channels 2, 1, 0 = R, G, B and drops alpha -> (1, width, 3)
                 #shape = (camera_horizontal_resolution, camera_vertical_resolution, 3)
                 camera_data = camera_data.reshape(-1)
@@ -234,7 +233,7 @@ class VehicleDriver(Driver):
         obs = self.observe()
         self.last_obs = obs
         self.log.info("Observe obs=%r", obs)
-        self.fifo_w.write(np.concatenate(obs).tobytes())
+        self.fifo_w.write(np.concatenate([o.astype(c.observation_dtype, copy=False) for o in obs]).tobytes()) # stops useless copy if the dtype is already correct
         self.fifo_w.flush()
         self.log.info(
             "Waiting for an action from SERVER_%s_%s",
