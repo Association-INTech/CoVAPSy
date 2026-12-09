@@ -19,8 +19,9 @@ from high_level.autotech_constant import (
 
 STEER_LOOKUP_DEG = np.rad2deg(np.linspace(-0.4, 0.4, 16, dtype=np.float32))
 SPEED_LOOKUP_MM_S = np.linspace(1.0, 9.0, 16, dtype=np.float32) * (1000.0 / 3.6)
-
-model_types = ["LiDAR", "LiDAR_Camera", "Camera"]
+# Webots training bins: steer in [-0.4, 0.4] rad, speed in [1.0, 9.0] km/h (or your config speed range)
+WEBOTS_STEER_RAD = np.linspace(-0.4, 0.4, 16, dtype=np.float32)
+WEBOTS_SPEED_KMH = np.linspace(1.0, 9.0, 16, dtype=np.float32)
 
 class Driver:
     def __init__(self, context_size = 0 , vertical_size = 0, horizontal_size=0):
@@ -32,8 +33,12 @@ class Driver:
         self.model_kind = None
         self._loaded = False
         self.ai_session: InferenceSession
+        self.context: np.ndarray
+        self.context_dict: dict[str, np.ndarray]
         self.input_infos = None
         self.nb_inputs = 0
+        self.last_angle = 0.0
+        self.last_speed = 0.0
 
         if self.log.isEnabledFor(logging.DEBUG):
             self.fig, self.ax = plt.subplots(4, 1, figsize=(10, 8))
@@ -122,8 +127,15 @@ class Driver:
             self.context = np.zeros(
                 [2, self.context_size, self.horizontal_size], dtype=np.float32
             )
-        elif self.nb_inputs == 2:
-            self.model_kind = "two_inputs"
+        elif len(first_shape) == 3:
+            self.model_kind = "dict_inputs"
+            self.context_size = int(first_shape[1])
+            # Find horizontal resolution from Lidar/Cam input (or first input)
+            self.horizontal_size = max(int(info.shape[-1]) for info in self.input_infos)
+            self.context_dict = {
+                info.name: np.zeros((1, int(info.shape[1]), int(info.shape[2])), dtype=np.float32)
+                for info in self.input_infos
+            }
         else:
             raise ValueError(
                 f"Unsupported model format: nb_inputs={self.nb_inputs}, shape={first_shape}"
@@ -155,13 +167,22 @@ class Driver:
     def _resize_camera_like_webots(self, camera_data: np.ndarray) -> np.ndarray:
         """
         Like Webots:
-        - float32
-        - nan -> 0, +inf -> 30
-        - resize into horizontal_size
+        float32, nan/inf cleaned, and resized to horizontal_size
         """
         cam = np.asarray(camera_data, dtype=np.float32).reshape(-1)
+        cam = np.nan_to_num(cam, nan=0.0, posinf=1.0, neginf=-1.0)
         cam = self._resize_1d(cam, self.horizontal_size)
         return cam
+
+    def ai(
+        self, lidar_data: np.ndarray, camera_data: np.ndarray
+    ) -> Tuple[float, float]:
+        if getattr(self, "model_kind", None) == "dict_inputs":
+            return self.ai_update_lidar_camera(lidar_data, camera_data)
+        return self.ai_update_lidar(lidar_data)
+
+    def omniscient(self, lidar_data: np.ndarray, camera_data: np.ndarray) -> Tuple[float, float]:
+        return self.ai_update_lidar_camera(lidar_data, camera_data)
 
     def get_nb_inputs(self) -> int:
         if not self._loaded:
@@ -169,36 +190,21 @@ class Driver:
         return self.nb_inputs
 
     def reset(self):
-        if self.model_kind == "fused":
+        self.last_angle = 0.0
+        self.last_speed = 0.0
+        if getattr(self, "model_kind", None) == "dict_inputs" and self.input_infos is not None:
+            self.context_dict = {
+                info.name: np.zeros((1, int(info.shape[1]), int(info.shape[2])), dtype=np.float32)
+                for info in self.input_infos
+            }
+        else:
             self.context = np.zeros(
                 [2, self.context_size, self.horizontal_size], dtype=np.float32
             )
-        elif (
-            self.model_kind == "camera"
-            and self.input_infos is not None
-            and len(self.input_infos[0].shape) == 5
-        ):
-            self.context = None
 
-    def omniscent(
-        self, lidar_data_m: np.ndarray, camera_data: np.ndarray
-    ) -> Tuple[float, float]:
-        return self.ai_update_lidar_camera(lidar_data_m, camera_data)
 
     def camera_only(self, image: np.ndarray) -> Tuple[float, float]:
         return self.camera_image(image)
-
-    def ai(
-        self, lidar_data: np.ndarray, camera_data: np.ndarray
-    ) -> Tuple[float, float]:
-        # take the camera data for uniformity with the omniscent driver but we dont use it in this driver
-        return self.ai_update_lidar(lidar_data)
-
-    def simple_minded(
-        self, lidar_data: np.ndarray, camera_data: np.ndarray
-    ) -> Tuple[float, float]:
-        # take the camera data for uniformity with the omniscent driver but we dont use it in this driver
-        return self.farthest_distants(lidar_data)
 
     def ai_update_lidar_camera(
         self, lidar_data_m: np.ndarray, camera_data: np.ndarray
@@ -206,119 +212,75 @@ class Driver:
         if not self._loaded or self.input_infos is None:
             raise RuntimeError("Driver not initialized (AI model not loaded)")
 
-        target_width = self.horizontal_size
-
+        # 1. Clean & resize sensors
         lidar_data_m = self._resize_lidar_like_webots(lidar_data_m)[::-1]
-        # print("lidar_data_m =", lidar_data_m)
+        lidar_data_m[np.where(lidar_data_m == 0)] = 30.0
         camera_data = self._resize_camera_like_webots(camera_data)
-        new_frame = np.stack([lidar_data_m, camera_data], axis=0)[:, None, :]  # (2,1,W)
-        if self.context_size > 1:
-            if self.context is None:
-                raise RuntimeError("Temporal model context has not been initialized")
-            self.context = np.concatenate(
-                [self.context[:, 1:, :], new_frame], axis=1
-            )
+
+        # 2. Update context & run ONNX depending on model_kind
+        if self.model_kind == "dict_inputs":
+            # Map possible ONNX input names to current 1D step arrays
+            step_sources = {
+                "Lidar": lidar_data_m,
+                "lidar": lidar_data_m,
+                "Cam": camera_data,
+                "cam": camera_data,
+                "Collision": np.zeros((1,), dtype=np.float32),
+                "Speed_Cmd": np.array([self.last_speed], dtype=np.float32),
+                "Steer_Cmd": np.array([self.last_angle], dtype=np.float32),
+            }
+            for info in self.input_infos:
+                name = info.name
+                expected_w = int(info.shape[-1])
+                # Fallback if SB3 exported positional names like "input.1", "input.2"
+                if name in step_sources:
+                    raw_1d = step_sources[name]
+                elif expected_w == self.horizontal_size:
+                    raw_1d = lidar_data_m if info == self.input_infos[0] else camera_data
+                else:
+                    raw_1d = np.zeros((expected_w,), dtype=np.float32)
+                new_frame = np.asarray(raw_1d, dtype=np.float32).reshape(1, 1, expected_w)
+                self.context_dict[name] = np.concatenate(
+                [self.context_dict[name][:, 1:, :], new_frame], axis=1) # drops oldest frame
+                
+
+            vect = cast(
+                np.ndarray,
+                self.ai_session.run(None, self.context_dict)[0],
+            )[0]
+
+        elif self.model_kind == "fused":
+            new_frame = np.stack([lidar_data_m, camera_data], axis=0)[:, None, :]  # (2,1,W)
+            self.context = np.concatenate([self.context[:, 1:], new_frame], axis=1)
+            input_name = self.input_infos[0].name
+            vect = cast(
+                np.ndarray,
+                self.ai_session.run(None, {input_name: self.context[None]})[0],
+            )[0]
         else:
-            self.context = new_frame
+            return self.ai_update_lidar(lidar_data_m)
 
-        input_name = self.input_infos[0].name
-        vect = cast(
-            np.ndarray,
-            self.ai_session.run(None, {input_name: self.context[None]})[0],
-        )[0]
-
-        vect_dir, vect_prop = vect[:16], vect[16:]
-        vect_dir = softmax(vect_dir / Temperature_steer)  # probability distribution
-        vect_prop = softmax(vect_prop / Temperature_vitesse)
-        # steer_idx = int(np.argmax(vect_dir))
-        # speed_idx = int(np.argmax(vect_prop))
-        # print("vect_dir =" ,  vect_dir)
-        # print(" vect_prop = ", vect_prop )
-        # #angle = float(ANGLE_LOOKUP[steer_idx])
-        # vitesse = float(SPEED_LOOKUP[speed_idx])
-        # best_idx = int(np.argmax(vect_dir))
-        vitesse = sum(SPEED_LOOKUP * vect_prop)
-        angle = sum(ANGLE_LOOKUP * vect_dir)
-        # self.log.info(f"best_idx={best_idx}, angle={angle:.2f}")
-        return angle, vitesse
-
-    def ai_update_lidar(self, lidar_data) -> Tuple[float, float]:
-        if not self._loaded:
-            raise RuntimeError("Driver not initialized (AI model not loaded)")
-        lidar_data = np.array(lidar_data, dtype=np.float32)
-        # 2 vectors direction and speed. direction is between hard left at index 0 and hard right at index 1. speed is between min speed at index 0 and max speed at index 1
-
-        vect = cast(
-            np.ndarray, self.ai_session.run(None, {"input": lidar_data[None]})[0]
-        )[0]
-
-        vect_dir, vect_prop = vect[:16], vect[16:]  # split the vector in
-
-        vect_dir = softmax(vect_dir / Temperature_steer)  # probability distribution
-        vect_prop = softmax(vect_prop / Temperature_vitesse)
-
-        angle = sum(ANGLE_LOOKUP * vect_dir)  # weighted average of angles
-        # weighted average of speeds
-        vitesse = sum(SPEED_LOOKUP * vect_prop)
-        return angle, vitesse
-
-    def farthest_distants(self, lidar_data: np.ndarray) -> Tuple[float, float]:
-        # Initialize variables
-        lidar_data_mm = [0.0] * 360  # Assuming 360 degrees for the lidar data
-        filter_size = 15
-        max_value = 0
-        max_index = 0
-        closest_distance = float("inf")
-        average_distance = 0
-        valid_distance_count = 0
-
-        # Translate lidar angles to table angles
-        for angle in range(len(lidar_data_mm)):
-            if 135 < angle < 225:
-                lidar_data_mm[angle] = float("nan")
-            else:
-                lidar_data_mm[angle] = lidar_data[540 + (-angle * 4)]
-
-        # Find the maximum value in the lidar data
-        for i in range(-45, 45):
-            sum_values = sum(
-                lidar_data_mm[n] for n in range(i - filter_size, i + filter_size)
-            )
-            if sum_values > max_value:
-                max_value = sum_values
-                max_index = i
-        # print("max_value =", max_value, "max_index =", max_index)
-
-        # Calculate the average distance and find the closest object
-        for i in range(-45, 45):
-            current_distance = lidar_data_mm[i]
-            if current_distance != 0:
-                average_distance += current_distance
-                valid_distance_count += 1
-                if current_distance < closest_distance:
-                    closest_distance = current_distance
-        average_distance = (
-            average_distance / valid_distance_count if valid_distance_count != 0 else 0
-        )
-
-        speed = average_distance * 0.002
-        print("speed =", speed)
-        speed = 2.0
-
-        # Calculate the steering angle
-        if speed >= 0.057:
-            try:
-                target_angle = (max_index / 180) * math.pi
-                val = (1.35 * target_angle) / speed
-                print("val =", val)
-                steering_angle = (math.atan(val) / math.pi) * 180
-            except Exception as e:
-                steering_angle = 0.0
-                print("error calculating angle:", e)
+        # 3. Decode action: continuous SAC (2 values in [-1, 1]) or discrete PPO (32 logits)
+        if vect.size == 2:
+            steer_norm = float(np.clip(vect[0], -1.0, 1.0))
+            speed_norm = float(np.clip(vect[1], -1.0, 1.0))
+            angle = float(ANGLE_LOOKUP[0] + (steer_norm + 1.0) * 0.5 * (ANGLE_LOOKUP[-1] - ANGLE_LOOKUP[0]))
+            vitesse = float(SPEED_LOOKUP[0] + (speed_norm + 1.0) * 0.5 * (SPEED_LOOKUP[-1] - SPEED_LOOKUP[0]))
+            # Store in Webots units (rad in [-0.4, 0.4] and km/h in [1.0, 9.0]) for Speed_Cmd / Steer_Cmd
+            self.last_angle = steer_norm * 0.4
+            self.last_speed = 5.0 + speed_norm * 4.0
         else:
-            steering_angle = 0.0
+            vect_dir, vect_prop = vect[:16], vect[16:]
+            vect_dir = softmax(vect_dir / Temperature_steer)
+            vect_prop = softmax(vect_prop / Temperature_vitesse)
 
-        return steering_angle, speed
+            vitesse = float(sum(SPEED_LOOKUP * vect_prop))
+            angle = float(sum(ANGLE_LOOKUP * vect_dir))
+
+            # Store in Webots units (rad in [-0.4, 0.4] and km/h in [1.0, 9.0]) for Speed_Cmd / Steer_Cmd!
+            self.last_angle = float(sum(WEBOTS_STEER_RAD * vect_dir))
+            self.last_speed = float(sum(WEBOTS_SPEED_KMH * vect_prop))
+        return angle, vitesse
 
     def camera_image(self, image: np.ndarray) -> Tuple[float, float]:
         if not self._loaded or self.input_infos is None:

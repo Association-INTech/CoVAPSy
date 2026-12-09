@@ -1,12 +1,13 @@
 import logging
 from enum import Enum, auto
-from typing import Tuple, cast
+from typing import Dict, Tuple, cast
 
 import numpy as np
 from controller import Camera, Lidar, TouchSensor
 from vehicle import Driver
 
 from simulation import config as c
+from utils.fifo import FifoClosedError, read_exact
 from utils.camera import camera_color_profile
 from utils.simulation_rank import get_simulation_rank
 
@@ -35,17 +36,17 @@ class State(Enum):
 def track_score(cam):
     """ > 0 : green rather on the right and red on the left
         < 0 : the opposite."""
-    if c.input_type != "image":
+    if "Lidar" in c.active_obs:
         if len(cam) == 0:
             return 0.0
-        h = len(cam) // 2
+        h = len(cam) // 2  
         return float((cam[h:].sum() - cam[:h].sum()) / len(cam))
     else:
         image = np.asarray(cam).reshape(
-            c.camera_vertical_resolution,
             c.camera_horizontal_resolution,
+            c.camera_vertical_resolution,
             3,
-        )
+        ).transpose(1, 0, 2)
         profile = camera_color_profile(image)
         middle = len(profile) // 2
 
@@ -61,7 +62,7 @@ def track_score(cam):
 
 def too_close(lidar, direction):
     #TODO : adapter a que la cam
-    R = 0.83 # Minimum circle radius for the car to turn
+    R = 2 # Minimum circle radius for the car to turn
     length = len(lidar)
     straight = lidar[length // 2]
     if direction:
@@ -96,20 +97,28 @@ class VehicleDriver(Driver):
         self.v_max = V_MAX
         self.step_count = 0
 
+        self.internal_observation = {
+            "speed_cmd": 0.0,
+            "steering_cmd": 0.0,
+        }
+        # will be able to hold odometry derived applied_speed (most of the time different from wanted speed)
+        # and applied_steering which can also be diff from wanted_steer if jitter / imprecisions
+
         self.crash_distance = np.sqrt(WIDTH_LIDAR_CAR**2 + LENGTH_LIDAR_CAR**2) + 0.05 # TODO : mesurer la marge d'erreur
         self.crash_angle = np.degrees(np.arctan2(WIDTH_LIDAR_CAR, LENGTH_LIDAR_CAR)) 
         
         self.vehicle_rank = int(self.getName().split("_")[-1])
 
         # Lidar
-        if c.input_type != "image":
+        if "Lidar" in c.active_obs:
             self.lidar = cast(Lidar, self.getDevice("Hokuyo"))
             self.lidar.enable(self.sensorTime)
             self.lidar.enablePointCloud()
 
         # Camera
-        self.camera = cast(Camera, self.getDevice("RASPI_Camera_V2"))
-        self.camera.enable(self.sensorTime // c.camera_refresh_rate_divider)
+        if c.camera_horizontal_resolution > 1:
+            self.camera = cast(Camera, self.getDevice("RASPI_Camera_V2"))
+            self.camera.enable(self.sensorTime // c.camera_refresh_rate_divider)
 
         # Checkpoint sensor
         self.touch_sensor = cast(TouchSensor, self.getDevice("touch_sensor"))
@@ -118,8 +127,9 @@ class VehicleDriver(Driver):
         self.simulation_rank = get_simulation_rank()
 
         # Logger
+        fifo_dir = c.FIFO_DIR
         self.handler = logging.FileHandler(
-            f"/tmp/autotech/vehicle_{self.simulation_rank}_{self.vehicle_rank}.log"
+            f"{fifo_dir}/vehicle_{self.simulation_rank}_{self.vehicle_rank}.log"
         )
         self.handler.setFormatter(c.FORMATTER)
         self.log = logging.getLogger(
@@ -130,12 +140,12 @@ class VehicleDriver(Driver):
 
         self.log.debug("Connection to the server")
         self.fifo_r = open(
-            f"/tmp/autotech/serverto{self.simulation_rank}_{self.vehicle_rank}.pipe",
+            f"{fifo_dir}/serverto{self.simulation_rank}_{self.vehicle_rank}.pipe",
             "rb",
         )
         self.log.debug("Connection with the supervisor")
         self.fifo_w = open(
-            f"/tmp/autotech/{self.simulation_rank}_{self.vehicle_rank}tosupervisor.pipe",
+            f"{fifo_dir}/{self.simulation_rank}_{self.vehicle_rank}tosupervisor.pipe",
             "wb",
         )
 
@@ -153,10 +163,10 @@ class VehicleDriver(Driver):
 
 
     # Check the state of the car
-    def observe(self) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    def observe(self) -> Dict[str, np.ndarray]:
         # try:
         sensor_data = np.array([self.touch_sensor.getValue()], dtype=np.float32)
-        if c.input_type == "image":
+        if "Lidar" not in c.active_obs:
             # Keep the FIFO layout; the image policy does not use this zero-filled segment.
             lidar_data = np.zeros(c.lidar_horizontal_resolution, dtype=np.float32)
         else:
@@ -166,12 +176,19 @@ class VehicleDriver(Driver):
             # empty array
             camera_data = np.zeros([0], dtype=np.float32)
         else:
-            if c.input_type == "image":
-                camera_data = np.array(self.camera.getImageArray(), dtype=np.float32)
+            H = self.camera.getHeight()
+            W = self.camera.getWidth()
+            if "Lidar" not in c.active_obs:
+                camera_dt = self.camera.getImage()
+                img = np.frombuffer(camera_dt, dtype=np.uint8).reshape(-1, H, W, 3).permute(0, 3, 1, 2)
+                camera_data = img[0, :, 2::-1].T.astype(np.float32)
+                # shape = (3, 1080)
                 camera_data = camera_data.reshape(-1)
                 #shape = (camera_horizontal_resolution * camera_vertical_resolution * 3)
             else :
-                camera_data = np.array(self.camera.getImageArray(), dtype=np.float32)
+                camera_dt = self.camera.getImage()
+                img = np.frombuffer(camera_dt, dtype=np.uint8).reshape((H, W, 4))
+                camera_data = img[:, :, 2::-1].transpose(1, 2, 0).astype(np.float32)
                 # shape = (camera_horizontal_resolution, 1, 3)
                 camera_data = camera_data.transpose(1, 2, 0)[0]
                 # shape = (3, 1080)
@@ -186,8 +203,13 @@ class VehicleDriver(Driver):
                 # green -> 1
                 # blue  -> 0
 
-
-        return (sensor_data, lidar_data, camera_data)
+        return {
+            "Collision": sensor_data,
+            "Lidar": lidar_data,
+            "Cam": camera_data,
+            "Speed_Cmd": np.array([self.internal_observation["speed_cmd"]], dtype=np.float32),
+            "Steer_Cmd": np.array([self.internal_observation["steering_cmd"]], dtype=np.float32),
+        }
 
         # except:
         #     # In case of no lidar returncamera_horizontal_resolution, camera_v
@@ -198,79 +220,79 @@ class VehicleDriver(Driver):
 
     # Step function of the GYM environment
     def step(self):
-        result = super().step()
         self.step_count += 1
-        match self.state:
-            case State.AI:
-                self.ai()
-            case State.BACK:
-                # TODO: this is a very poor fix and not a definitive solution
-                # we HAVE to remove this line and properly manage the communication
-                # in State.BACK so that the ai doesn't train the data during that
-                # period to make sure that the training is not polluted
-                self.ai()
-                self.back()
-            case State.UTURN:
-                # TODO: this is a very poor fix and not a definitive solution
-                # we HAVE to remove this line and properly manage the communication
-                # in State.UTURN so that the ai doesn't train the data during that
-                # period to make sure that the training is not polluted
-                self.ai()
-                self.uturn()
-
-        return result
-
-    def ai(self):
-        self.log.info("Starting step")
-        obs = self.observe()
-        self.last_obs = obs
-        self.log.info("Observe obs=%r", obs)
-        self.fifo_w.write(np.concatenate(obs).tobytes())
-        self.fifo_w.flush()
-        self.log.info(
-            "Waiting for an action from SERVER_%s_%s",
-            self.simulation_rank,
-            self.vehicle_rank,
-        )
-        action_bytes = self.fifo_r.read(np.dtype(np.int64).itemsize * 2)
-        action = np.frombuffer(
-            action_bytes, dtype=np.int64
-        )
-        self.log.info("received action=%r", action)
+        # we cannot obs until an action has been applied,
+        # otherwise, supervisor would have computed the reward for the previous action
+        # then would have forwarded it to env that would compute the next action
+        # so the reward would be for the previous action, not the current one
+        # self.log.debug("Waiting for action from SERVER_{self.simulation_rank}_{self.vehicle_rank}")
+        action_dtype = np.float32 if c.continuous_actions else np.int64
+        try:
+            action_data = read_exact(
+                self.fifo_r,
+                np.dtype(action_dtype).itemsize * 2,
+                "Action from vehicle environment",
+            )
+        except FifoClosedError as exc:
+            self.log.warning("%s; stopping vehicle controller", exc)
+            return -1
+        action = np.frombuffer(action_data, dtype=action_dtype)
+        # self.log.info(f"received {action=}")
 
         self.check_direction()
-
         # Simulation step
-        action_steering = np.linspace(
+        action_steering = action[0] * 0.4 if c.continuous_actions else np.linspace(
             -0.4, 0.4, c.n_actions_steering, dtype=np.float32
         )[action[0]]
-
-        action_speed = np.linspace(
-            self.v_min, self.v_max, c.n_actions_speed, dtype=np.float32
-        )[action[1]]
-
+        
+        action_speed = (5.0 + float(action[1]) * 4.0) if c.continuous_actions else np.linspace(
+            c.v_min, c.v_max, c.n_actions_speed, dtype=np.float32
+            )[action[1]]
+        
         cur_angle = self.getSteeringAngle()
-        dt = self.getBasicTimeStep()
-        omega = 20  # rad/s (max angular speed of the steering servo)
+        dt = self.getBasicTimeStep() / 1000.0
+        omega = 20 # max angular speed of the steering wheel in rad/s
 
-        action_steering = cur_angle + np.clip(
-            action_steering - cur_angle, -omega * dt, omega * dt
-        )
+        action_steering = cur_angle + np.clip(action_steering - cur_angle, -omega * dt, omega * dt)
 
         self.setSteeringAngle(float(action_steering))
         self.setCruisingSpeed(float(action_speed))
+        self.internal_observation["steering_cmd"] = float(action_steering)
+        self.internal_observation["speed_cmd"] = float(action_speed)
 
-        if c.input_type != "image" and self.crash() and self.state == State.AI: # TODO : Vérifier si le STATE.AI est utile ou non
-            self.log.info("Crash détécté")
-            self.state = State.BACK
+        if self.state == State.BACK:
+            self.back()
+
+        if self.state == State.UTURN:
+            self.uturn();
+        
+        if super().step() == -1:
+            return -1
+
+        obs = self.observe()
+        self.last_obs = obs
+        # self.log.info(f"observed {obs=}")
+        self._send_observation(obs)
+        return 0
+
+    def _send_observation(self, obs: Dict[str, np.ndarray]):
+        state = np.concatenate(
+            [obs[key] for key in c.active_obs],
+            axis=0,
+        ).astype(np.float32, copy=False)
+        self.fifo_w.write(state.tobytes())
+        self.fifo_w.flush()
 
     def crash(self):
+        if self.last_obs is None:
+            return False
+
         # Touch sensor
-        if self.last_obs[0][0] > 0:
+        if self.last_obs["Collision"][0] > 0:
             return True
 
         # Lidar for the two front corners of the car
-        lidar = np.clip(self.last_obs[1], 0, 10)
+        lidar = np.clip(self.last_obs["Lidar"], 0, 10)
         n = len(lidar)
 
         def idx(angle_from_front):
@@ -284,11 +306,12 @@ class VehicleDriver(Driver):
             lidar[max(0, i_g - tol):i_g + tol + 1],
             lidar[max(0, i_d - tol):i_d + tol + 1],
         ))
-        return zones.min() <= self.crash_distance       
+        return zones.min() <= self.crash_distance
 
     def back(self):
         # if wall on "dir": turn to "dir" and reverse until able to move forward (wall distance to verify)
-        lidar, cam = self.observe()[1:]
+        lidar, cam = self.observe()["Lidar"], self.observe()["Cam"]
+
         S = sum(cam)
         dir = S > 0
         if dir:
@@ -310,14 +333,21 @@ class VehicleDriver(Driver):
         # otherwise it will crash the controller with the message:
         # WARNING: 'controller_vehicle_driver' controller crashed.
         # WARNING: controller_vehicle_driver: The process crashed some time after starting successfully.
-        super().step()
+        if super().step() == -1:
+            return -1
+        self.applied_steering = float(self.getSteeringAngle())
+        initial_obs = self.observe()
+        self.last_obs = initial_obs
+        # self.log.info(f"observed {initial_obs=}")
+        self._send_observation(initial_obs)
+        
         while self.step() != -1:
             pass
 
     def check_direction(self):
-        if self.state != State.AI: 
+        if self.state != State.AI or self.last_obs is None: 
             return
-        score = track_score(self.last_obs[2])
+        score = track_score(self.last_obs["Cam"])
 
 
         # Calibration at the beginning of the race
@@ -339,12 +369,12 @@ class VehicleDriver(Driver):
 
         # Wrong direction
         if self.wrong_count >= WRONG_STEPS:
-            if c.input_type == "image":
+            if "Lidar" not in c.active_obs:
                 self.log.info("U-turn recovery skipped in image-only mode")
                 self.wrong_count = 0
                 return
 
-            lidar = np.clip(self.last_obs[1], 0, 10)
+            lidar = np.clip(self.last_obs["Lidar"], 0, 10)
             h = len(lidar) // 2
             # Make a U-turn to the clearest side
             self.uturn_dir = 1 if lidar[h:].mean() > lidar[:h].mean() else -1
@@ -354,8 +384,10 @@ class VehicleDriver(Driver):
             self.log.info("Mauvaise direction détéctée")
 
     def uturn(self):
-        lidar = np.clip(self.last_obs[1], 0, 10)
-        rel = track_score(self.last_obs[2]) * self.ref_sign
+        if self.last_obs is None:
+            return
+        lidar = np.clip(self.last_obs["Lidar"], 0, 10)
+        rel = track_score(self.last_obs["Cam"]) * self.ref_sign
 
         self.ok_count = self.ok_count + 1 if rel > SCORE_MIN else 0
         if self.ok_count >= UTURN_OK_STEPS:

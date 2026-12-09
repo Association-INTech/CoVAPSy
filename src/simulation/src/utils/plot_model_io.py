@@ -17,7 +17,7 @@ class PlotModelIO(BaseCallback):
 
     def __init__(self, verbose=0):
         super().__init__(verbose)
-        n_plots = 5 if c.input_type == "image" else 4
+        n_plots = 5 if "Lidar" in c.active_obs else 4
         self.fig, self.ax = plt.subplots(n_plots, 1, figsize=(10, 2 * n_plots))
 
         # Steering bars
@@ -43,7 +43,7 @@ class PlotModelIO(BaseCallback):
         self.ax[1].set_ylim(0, 1)  # Probabilities range from 0 to 1
         self.ax[1].set_title("Speed Action Probabilities")
 
-        if c.input_type != "image" :
+        if "Lidar" in c.active_obs:
 
             # LiDAR img
             self.lidar_img = self.ax[2].imshow(
@@ -100,8 +100,6 @@ class PlotModelIO(BaseCallback):
         if c.input_type != "image":
             lidar_data = (
                 obs[0, 0, :, :].cpu().numpy()
-                if c.context_size > 1
-                else obs[0, 0, :].cpu().numpy()
             )
             if c.context_size > 1:
                 self.lidar_img.set_data(lidar_data)
@@ -114,8 +112,6 @@ class PlotModelIO(BaseCallback):
             if c.camera_horizontal_resolution:
                 camera_data = (
                     obs[0, 1, :, :].cpu().numpy()
-                    if c.context_size > 1
-                    else obs[0, 1, :].cpu().numpy()
                 )
                 if c.context_size > 1:
                     self.camera_img.set_data(camera_data)
