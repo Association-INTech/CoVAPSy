@@ -243,7 +243,7 @@ class WebotsVehicleManager:
         ]
         mean_opp_prog = float(np.mean(opp_progs))
         rel_lead = max(0.0, ego_prog - mean_opp_prog)
-        return float(c.overtaking_factor * np.tanh(rel_lead / 5.0))
+        return float(c.overtaking_factor * np.tanh(rel_lead / total_opp))  # scaled to [0, c.overtaking_factor]
 
     def steer_penalty(self, obs: np.ndarray) -> float:
         """Penalty proportional to |delta_t - delta_{t-1}| (rad/step), scaled by c.steer_reward."""
