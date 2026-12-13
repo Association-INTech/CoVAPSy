@@ -1,5 +1,7 @@
-from PIL import Image
 import sys
+
+from PIL import Image
+
 
 def convert_gif_to_bitmap(gif_path, output_path):
     # Open the GIF file
@@ -27,10 +29,10 @@ def convert_gif_to_bitmap(gif_path, output_path):
     
     # Write the frame data to the output file
     with open(output_path, 'w') as f:
-        f.write('const uint8_t frames[][{}] = {{\n'.format(len(frame_data[0])))
+        f.write(f'const uint8_t frames[][{len(frame_data[0])}] = {{\n')
         for frame in frame_data:
             f.write('  {')
-            f.write(', '.join('0x{:02X}'.format(byte) for byte in frame))
+            f.write(', '.join(f'0x{byte:02X}' for byte in frame))
             f.write('},\n')
         f.write('};\n')
 

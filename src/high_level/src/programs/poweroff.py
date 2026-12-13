@@ -1,7 +1,8 @@
-import subprocess
-import os
-from programs.program import Program
 import logging
+import os
+import subprocess
+
+from programs.program import Program
 
 
 class Poweroff(Program):
