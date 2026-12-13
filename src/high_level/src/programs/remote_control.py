@@ -1,9 +1,10 @@
-from programs.program import Program
-import struct
-import socket
-import threading
 import logging
+import socket
+import struct
+import threading
+
 from high_level.autotech_constant import PORT_REMOTE_CONTROL
+from programs.program import Program
 
 
 class RemoteControl(Program):
@@ -40,7 +41,7 @@ class RemoteControl(Program):
             try:
                 data, ip = sock.recvfrom(1024)
                 self._target_speed, self._direction = struct.unpack("ff", data)
-            except socket.timeout:
+            except TimeoutError:
                 continue
 
     def start(self) -> None:

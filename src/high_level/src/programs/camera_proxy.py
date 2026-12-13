@@ -1,21 +1,21 @@
-import time
-import numpy as np
-from multiprocessing import Process
-from multiprocessing.shared_memory import SharedMemory
-from multiprocessing.connection import Client
 import logging
 import os
-from PIL import Image
+import time
+from multiprocessing import Process
+from multiprocessing.connection import Client
+from multiprocessing.shared_memory import SharedMemory
+
+import numpy as np
 import scipy as sp
+from PIL import Image
 
 from drivers.camera import run_camera
-
 
 N_IMAGES = 100  # Number of images to capture
 SAVE_DIR = "Captured_Frames"  # Directory to save frames
 DEBUG_DIR = "Debug"  # Directory for debug images
 DEBUG_DIR_wayfinding = "Debug_Wayfinding"  # Directory for wayfinding debug images
-COLOUR_KEY = {"green": -1, "red": 1, "none": 0}
+COLOUR_KEY = {"green": 1, "red": -1, "none": 0}
 COLOR_THRESHOLD = 20  # Threshold for color intensity difference
 Y_OFFSET = -40  # Offset for the y-axis in the image
 

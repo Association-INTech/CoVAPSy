@@ -9,20 +9,21 @@ from luma.core.render import canvas
 from luma.oled.device import ssd1306
 from PIL import Image, ImageDraw, ImageFont
 
-from drivers.camera import Camera, Camera_red_or_green
+from drivers.camera import Camera_red_or_green
 from drivers.lidar import Lidar
 from drivers.master_i2c import I2CArduino
-from drivers.tof import ToF
+
+# from drivers.tof import ToF
 from high_level.autotech_constant import SITE_DIR_BACKEND, TEXT_HEIGHT
-from programs.camera_proxy import CameraProxy
 from programs.car import AIProgram, CrashCar
+from programs import Test_recule
+from programs.camera_proxy import CameraProxy
 from programs.initialization import Initialization
 from programs.poweroff import Poweroff
 from programs.ps4_controller_program import PS4ControllerProgram
 from programs.remote_control import RemoteControl
 from programs.ssh_program import SshProgram
 from programs.utils.ssh import check_ssh_connections
-from programs import Test_recule
 
 from .backend import BackendAPI
 
@@ -90,9 +91,9 @@ class Server:
     def lidar(self) -> Lidar | None:
         return self.initialization_module.lidar
 
-    @property
-    def tof(self) -> ToF | None:
-        return self.initialization_module.tof
+    # @property
+    # def tof(self) -> ToF | None:
+    #     return self.initialization_module.tof
 
     @property
     def arduino_I2C(self) -> I2CArduino | None:

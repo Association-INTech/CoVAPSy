@@ -3,14 +3,14 @@ import asyncio
 import logging
 import threading
 import time
-from typing import Never, Optional, cast
-
-import numpy as np
-from multiprocessing.shared_memory import SharedMemory
+from collections import deque
 from multiprocessing.connection import Listener
+from multiprocessing.shared_memory import SharedMemory
+from typing import Never, cast
 
 import aiohttp
 import cv2
+import numpy as np
 from aiortc import (
     RTCConfiguration,
     RTCPeerConnection,
@@ -18,13 +18,12 @@ from aiortc import (
     VideoStreamTrack,
 )
 from av import VideoFrame
-from collections import deque
+
 from high_level.autotech_constant import (
     FREQUENCY_REVERSE_DETECTION,
-    LIMIT_REVERSE_COUNT,
     LIMIT_COUNT_WINDOW,
+    LIMIT_REVERSE_COUNT,
 )
-
 
 N_IMAGES = 100  # Number of images to capture
 SAVE_DIR = "Captured_Frames"  # Directory to save frames
@@ -54,7 +53,7 @@ class Camera_red_or_green:
 
         threading.Thread(target=self.thread_check_reverse, daemon=True).start()
 
-    def is_running_in_reversed(self, image: Optional[np.ndarray] = None):
+    def is_running_in_reversed(self, image: np.ndarray | None = None):
         if image is None:
             image = self.server.camera.get_last_image()
 
@@ -190,9 +189,8 @@ class Camera:
 
         try:
             await asyncio.wait_for(ev.wait(), timeout=timeout)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             self.log.warning("ICE gathering not complete after timeout")
-            pass
 
     async def _run_once(self, url: str) -> None:
         config = RTCConfiguration(iceServers=[])
@@ -241,16 +239,15 @@ class Camera:
 
         await self._wait_ice_complete(pc, timeout=3.0)
 
-        async with aiohttp.ClientSession() as session:
-            async with session.post(
-                url,
-                data=pc.localDescription.sdp,
-                headers={"Content-Type": "application/sdp"},
-                timeout=aiohttp.ClientTimeout(total=5),
-            ) as resp:
-                if resp.status != 201:
-                    raise RuntimeError(f"WHEP failed: HTTP {resp.status}")
-                answer_sdp = await resp.text()
+        async with aiohttp.ClientSession() as session, session.post(
+            url,
+            data=pc.localDescription.sdp,
+            headers={"Content-Type": "application/sdp"},
+            timeout=aiohttp.ClientTimeout(total=5),
+        ) as resp:
+            if resp.status != 201:
+                raise RuntimeError(f"WHEP failed: HTTP {resp.status}")
+            answer_sdp = await resp.text()
 
         await pc.setRemoteDescription(
             RTCSessionDescription(sdp=answer_sdp, type="answer")
@@ -259,7 +256,7 @@ class Camera:
         # wait until we have a video track (otherwise useless)
         try:
             await asyncio.wait_for(frame_received.wait(), timeout=5)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             await pc.close()
             raise RuntimeError("WHEP: no video track received")
 

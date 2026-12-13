@@ -1,8 +1,10 @@
-from programs import Program
-import numpy as np
 import logging
 import threading
 import time
+
+import numpy as np
+
+from programs import Program
 
 
 class Test_recule(Program):
