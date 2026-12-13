@@ -1,6 +1,7 @@
-import os
-import numpy as np
 import logging
+import os
+
+import numpy as np
 
 # Car control
 MAX_IA_SPEED = 4000  # maximum speed for ia in millimeter per second

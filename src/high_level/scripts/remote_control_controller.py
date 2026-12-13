@@ -2,8 +2,10 @@ import socket
 import struct
 import time
 from threading import Thread
-from high_level.autotech_constant import IP
+
 import pygame
+
+from high_level.autotech_constant import IP
 
 IP = "192.168.1.20"
 

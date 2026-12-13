@@ -4,7 +4,7 @@ import logging
 import os
 import threading
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import numpy as np
 import uvicorn
@@ -16,8 +16,8 @@ from fastapi.websockets import WebSocketDisconnect
 
 from high_level.autotech_constant import (
     BACKEND_ON_START,
-    MODEL_PATH,
     CAMERA_SOCKET_ADRESS,
+    MODEL_PATH,
 )
 from programs.program import Program
 
@@ -41,10 +41,8 @@ class BackendAPI(Program):
         server,
         host: str = "0.0.0.0",
         port: int = 8001,
-        site_dir: Optional[
-            str
-        ] = None,  # ex: "/home/intech/CoVAPSy/src/HL/site_controle"
-        cors_allow_origins: Optional[List[str]] = None,
+        site_dir: str | None = None,  # ex: "/home/intech/CoVAPSy/src/HL/site_controle"
+        cors_allow_origins: list[str] | None = None,
     ):
         super().__init__()
         self.logger = logging.getLogger(__name__)
@@ -56,8 +54,8 @@ class BackendAPI(Program):
 
         self.host = host
         self.port = port
-        self._thread: Optional[threading.Thread] = None
-        self._uvicorn_server: Optional[uvicorn.Server] = None
+        self._thread: threading.Thread | None = None
+        self._uvicorn_server: uvicorn.Server | None = None
 
         self.app = FastAPI(title="CoVAPSy Remote Control API", version="1.0.0")
 
@@ -92,10 +90,10 @@ class BackendAPI(Program):
 
         self._setup_routes()
 
-        self._camera_matrix_thread: Optional[threading.Thread] = None
+        self._camera_matrix_thread: threading.Thread | None = None
         self._camera_matrix_running = False
         self._camera_matrix_lock = threading.Lock()
-        self._camera_matrix_data: Optional[np.ndarray] = None
+        self._camera_matrix_data: np.ndarray | None = None
 
         time.sleep(1)  # litle delay to ensure server is ready
         if BACKEND_ON_START:
@@ -108,7 +106,7 @@ class BackendAPI(Program):
         # server.arduino_I2C is a property returning the I2C Arduino instance
         return getattr(self.server, "arduino_I2C", None)
 
-    def _get_telemetry(self) -> Dict[str, Any]:
+    def _get_telemetry(self) -> dict[str, Any]:
         ard = self._arduino()
         voltage_lipo = getattr(ard, "voltage_lipo", 0.0) if ard else 0.0
         voltage_nimh = getattr(ard, "voltage_nimh", 0.0) if ard else 0.0
@@ -131,7 +129,8 @@ class BackendAPI(Program):
                 "direction": direction,
                 "car_control": prog_name,
                 "program_id": last_ctrl,
-                "tof": self.server.tof.distance,
+                # "tof": self.server.tof.distance,
+                "tof": 0.0,
                 "crashed": self.server.crash_car.crashed,
                 "camera_red_or_green": self.server.camera_red_or_green.is_reverse,
             },
@@ -143,9 +142,9 @@ class BackendAPI(Program):
         models = [model for model in models if model.endswith(".onnx")]
         return models
 
-    def _list_programs(self) -> List[Dict[str, Any]]:
+    def _list_programs(self) -> list[dict[str, Any]]:
         programs = getattr(self.server, "programs", [])
-        out: List[Dict[str, Any]] = []
+        out: list[dict[str, Any]] = []
         if not isinstance(programs, list):
             return out
 
@@ -187,7 +186,8 @@ class BackendAPI(Program):
             "dtype": "int16",
             "unit": "mm",
             "yaw": float(self.lidar_yaw),
-            "tof": float(self.server.tof.distance),
+            # "tof": float(self.server.tof.distance),
+            "tof": 0.0,
             "timestamp": time.time(),
             "n": int(r_i16.shape[0]),
         }
@@ -289,7 +289,7 @@ class BackendAPI(Program):
             return {"status": "ok", "model": model}
 
         @self.app.get("/api/programs")
-        def programs() -> List[Dict[str, Any]]:
+        def programs() -> list[dict[str, Any]]:
             return self._list_programs()
 
         @self.app.post("/api/programs/{prog_id}/toggle")
