@@ -9,8 +9,7 @@ import numpy as np
 
 from drivers import Lidar
 from drivers.camera import Camera
-from simulation import config as c
-# from drivers.tof import ToF
+from drivers.tof import ToF
 
 # Import constants from HL.Autotech_constant to share them between files and ease of use
 from high_level.autotech_constant import (
@@ -65,7 +64,6 @@ def too_close(lidar_m, dir):
     if not np.isfinite(cos):
         return True
 
-    # we also never know
     cos = np.clip(cos, -1.0, 1.0)
 
     theta = np.arccos(cos)
@@ -86,8 +84,7 @@ class CrashCar:
         self.server = server
         self.crashed = False
         self.state = 0
-        self.deadzone = 40  # mm Distance under which the car considers that it is in a crash situation even if the lidar contour is not penetrated, 
-        # to avoid issues with the lidar contour not being perfectly accurate and to add a safety margin
+        self.deadzone = 40  # mm Distance under which the car considers that it is in a crash situation even if the lidar contour is not penetrated, to avoid issues with the lidar contour not being perfectly accurate and to add a safety margin
         # Load reference lidar contour once
         try:
             self.reference_lidar = np.load(
@@ -142,6 +139,7 @@ class Car:
         self.server = server
         self.reverse_count = 0
         self.driving = driving_strategy
+        self.input_type = input_type
         self.state = 0
         self.crash_time = time.time()
         self.times_not_working = time.time()
@@ -160,9 +158,9 @@ class Car:
     def lidar(self) -> Lidar:
         return self.server.lidar
 
-    # @property
-    # def tof(self) -> ToF:
-    #     return self.server.tof
+    @property
+    def tof(self) -> ToF:
+        return self.server.tof
 
     def stop(self) -> None:
         self.target_speed = 0
@@ -182,10 +180,10 @@ class Car:
 
     def back(self, lidar_m, cam):
         # sécurité arrière
-        # if self.tof.distance < 9:
-        #     self.log.info("Obstacle detected by ToF")
-        #     self.state = 0
-        #     return 0, 0
+        if self.tof.distance < 9:
+            self.log.info("Obstacle detected by ToF")
+            self.state = 0
+            return 0, 0
 
         # conversion en mm pour matcher reference_lidar
         id_worst_zone = self.id_worst_zone
@@ -335,7 +333,7 @@ class Car:
         )
         while (
             time.time() - t < 2
-            # and self.tof.distance > 20
+            and self.tof.distance > 20
             and ok
             and not self.server.camera_red_or_green.is_not_reverse
         ):  # reverse for a maximum of 1.5 seconds or until an obstacle is detected behind the car
@@ -390,7 +388,7 @@ class Car:
 
     def main(self) -> None:
 
-        if "Lidar" in c.active_obs:
+        if self.input_type == "image":
             if self.camera is None :
                 self.log.debug("Camera not yet ready")
                 return

@@ -56,10 +56,10 @@ class CameraOnlyExtractor(BaseFeaturesExtractor):
         self.cnn = cnn
 
     def forward(self, observations: dict[str, torch.Tensor]) -> torch.Tensor:
-        cam = observations["Cam"][:, -1, :]  # latest frame: [B, W * H * 3] from Webots getImageArray() [W][H][3]
+        cam = observations["Cam"][:, -1, :]  # latest frame: [B, H * W * 3], RGB flattened row-major
         x = (
-            cam.reshape(-1, self.camera_horizontal_resolution, self.camera_vertical_resolution, 3)
-            .permute(0, 3, 2, 1)
+            cam.reshape(-1, self.camera_vertical_resolution, self.camera_horizontal_resolution, 3)
+            .permute(0, 3, 1, 2)
             / 255.0
-        )  # (B, W, H, 3) -> (B, 3, H, W)
+        )  # (B, H, W, 3) -> (B, 3, H, W)
         return self.cnn(x)

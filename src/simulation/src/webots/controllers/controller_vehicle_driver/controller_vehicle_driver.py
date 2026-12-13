@@ -8,7 +8,12 @@ from vehicle import Driver
 
 from simulation import config as c
 from utils.fifo import FifoClosedError, read_exact
-from utils.camera import camera_color_profile
+from utils.camera import (
+    camera_color_profile,
+    camera_obs_from_rgb,
+    camera_obs_to_image,
+    webots_image_to_rgb,
+)
 from utils.simulation_rank import get_simulation_rank
 
 FOV_DEG = 270
@@ -42,11 +47,7 @@ def track_score(cam):
         h = len(cam) // 2  
         return float((cam[h:].sum() - cam[:h].sum()) / len(cam))
     else:
-        image = np.asarray(cam).reshape(
-            c.camera_horizontal_resolution,
-            c.camera_vertical_resolution,
-            3,
-        ).transpose(1, 0, 2)
+        image = camera_obs_to_image(cam)  # (H, W, 3)
         profile = camera_color_profile(image)
         middle = len(profile) // 2
 
@@ -176,32 +177,11 @@ class VehicleDriver(Driver):
             # empty array
             camera_data = np.zeros([0], dtype=np.float32)
         else:
-            H = self.camera.getHeight()
-            W = self.camera.getWidth()
-            if "Lidar" not in c.active_obs:
-                camera_dt = self.camera.getImage()
-                img = np.frombuffer(camera_dt, dtype=np.uint8).reshape(-1, H, W, 3).permute(0, 3, 1, 2)
-                camera_data = img[0, :, 2::-1].T.astype(np.float32)
-                # shape = (3, 1080)
-                camera_data = camera_data.reshape(-1)
-                #shape = (camera_horizontal_resolution * camera_vertical_resolution * 3)
-            else :
-                camera_dt = self.camera.getImage()
-                img = np.frombuffer(camera_dt, dtype=np.uint8).reshape((H, W, 4))
-                camera_data = img[:, :, 2::-1].transpose(1, 2, 0).astype(np.float32)
-                # shape = (camera_horizontal_resolution, 1, 3)
-                camera_data = camera_data.transpose(1, 2, 0)[0]
-                # shape = (3, 1080)
-                #camera_data = camera_color_profile(camera_data)
-                color = np.argmax(camera_data, axis=0)
-                camera_data = (
-                    (color == 0).astype(np.float32) * -1
-                    + (color == 1).astype(np.float32) * 1
-                    + (color == 2).astype(np.float32) * 0
-                )
-                # red   -> -1
-                # green -> 1
-                # blue  -> 0
+            rgb = webots_image_to_rgb(
+                self.camera.getImage(), self.camera.getHeight(), self.camera.getWidth()
+            )
+            # 2D: flat (H, W, 3) RGB; 1D: per column -1 red / +1 green / 0 other
+            camera_data = camera_obs_from_rgb(rgb)
 
         return {
             "Collision": sensor_data,

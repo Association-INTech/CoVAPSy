@@ -98,7 +98,7 @@ class WebotsVehicleManager:
 
     def __init__(self, vehicle_rank: int):
         self.vehicle_rank = vehicle_rank
-        map_idx = c.map_id if getattr(c, "map_id", None) is not None else (simulation_rank % c.n_map)
+        map_idx = c.map_index(simulation_rank)
         self.checkpoint_manager = CheckpointManager(
             supervisor, tracks[map_idx], vehicle_rank
         )
@@ -243,7 +243,7 @@ class WebotsVehicleManager:
         ]
         mean_opp_prog = float(np.mean(opp_progs))
         rel_lead = max(0.0, ego_prog - mean_opp_prog)
-        return float(c.overtaking_factor * np.tanh(rel_lead / total_opp))  # scaled to [0, c.overtaking_factor]
+        return float(c.overtaking_factor * np.tanh(rel_lead / 5.0))
 
     def steer_penalty(self, obs: np.ndarray) -> float:
         """Penalty proportional to |delta_t - delta_{t-1}| (rad/step), scaled by c.steer_reward."""
@@ -291,11 +291,11 @@ class WebotsVehicleManager:
         elif b_collided:
             if d_opp < 0.45:
                 # Bumped an opponent car
-                reward = np.float32(-c.collision_reward/2)
+                reward = np.float32(c.opponent_bump_reward)
                 done = np.False_
             else:
                 # Crashed into track wall
-                reward = np.float32(-c.collision_reward*2)
+                reward = np.float32(c.collision_reward)
                 done = np.bool_(c.respawn_on_crash)
         elif b_past_checkpoint:
             if self.next_cp_idx < last_cp_idx:

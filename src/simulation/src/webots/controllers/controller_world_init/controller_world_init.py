@@ -64,7 +64,7 @@ def create_nodes():
             name "TT02_{i}"
             controller "controller_red"
             color 1.0 0.0 0.0
-            lidar_horizontal_resolution {1}
+            lidar_horizontal_resolution 1080  # MPC bots need the full scan, whatever the model uses
             camera_horizontal_resolution {c.camera_horizontal_resolution or 1}
             camera_vertical_resolution {c.camera_vertical_resolution or 1}
         }}

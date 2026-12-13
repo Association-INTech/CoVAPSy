@@ -30,9 +30,14 @@ if __name__ == "__main__":
 
     telemetry_cb = TelemetryCallback(
         run_name=f"{algo}_{c.MODEL_ARCH}_ctx{c.context_size}",
-        n_checkpoints=31,
+        # default only: each episode carries its own map and count in `info` (see VehicleEnv)
+        n_checkpoints=c.N_CHECKPOINTS_PER_MAP[c.map_index(0)],
         log_dir=str(PITWALL_DIR / "logs"),
-        meta={"map": "piste0", "lidar_res": c.lidar_horizontal_resolution},
+        meta={
+            "map": f"piste{c.map_index(0)}",
+            "lidar_res": c.lidar_horizontal_resolution,
+            "n_sims": c.n_simulations,
+        },
     )
 
     print("[2/4] Launching Webots (--no-rendering) & waiting for pipes...", flush=True)

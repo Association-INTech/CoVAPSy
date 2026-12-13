@@ -16,7 +16,7 @@ echo "Stopping simulation and training processes for model:" $MODEL_ARCH
 
 
 # Terminate Python training and Webots processes
-if [ -f "SIM_RANKS_FILE" ]; then
+if [ -f "$SIM_RANKS_FILE" ]; then
     for PID in $(cut -d ' ' -f 1 "$SIM_RANKS_FILE"); do
         if kill -0 "$PID" 2>/dev/null; then
             pkill -9 -P "$PID" 2>/dev/null

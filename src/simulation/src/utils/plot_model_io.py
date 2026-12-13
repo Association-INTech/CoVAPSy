@@ -43,7 +43,7 @@ class PlotModelIO(BaseCallback):
         self.ax[1].set_ylim(0, 1)  # Probabilities range from 0 to 1
         self.ax[1].set_title("Speed Action Probabilities")
 
-        if "Lidar" in c.active_obs:
+        if c.input_type != "image" :
 
             # LiDAR img
             self.lidar_img = self.ax[2].imshow(

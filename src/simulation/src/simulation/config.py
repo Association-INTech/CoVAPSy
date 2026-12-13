@@ -35,8 +35,15 @@ finally:
 # Set to an int (0 = piste0, 1 = piste1 / map 2, 2 = piste2, 3 = piste3) to lock a single map,
 # or set to None to cycle across n_map using (simulation_rank % n_map)
 map_id: int | None = 1  # <-- 1 selects Map 2 (0-indexed: 0 is Map 1, 1 is Map 2)
-map_id = 1
 n_map = 4
+# Checkpoints on each world piste{i}.wbt, i.e. len(tracks[i]) in checkpoint_manager.py.
+# Duplicated here so the training side and PitWall do not import Webots; tests check it.
+N_CHECKPOINTS_PER_MAP = (31, 57, 31, 57)
+
+
+def map_index(simulation_rank: int) -> int:
+    """World index used by simulation `simulation_rank` (fixed map_id, else round-robin)."""
+    return map_id if map_id is not None else simulation_rank % n_map
 n_simulations = 1
 n_vehicles = 2
 n_stupid_vehicles = 1
@@ -51,7 +58,8 @@ target_speed = 2.5  # m/s
 speed_factor = 2.0  # reward for maintaining target speed
 overtaking_factor = 0.5
 steer_reward = 0.02  # penalty scale on |delta_steer| (rad/step); subtracted from step reward
-collision_reward = -5.0  # penalty for colliding with another vehicle or obstacle
+collision_reward = -0.8  # wall crash (rewards are added as-is: keep penalties negative)
+opponent_bump_reward = -0.2  # touching another car (no reset)
 step_reward = 0.0  # reward for taking a step 
 checkpoint_reward = 1.0  # reward for passing a checkpoint
 
@@ -62,7 +70,7 @@ respawn_on_crash = True  # whether to go backwards or to respawn when crashing
 continuous_actions:bool = False
 
 # Fifo model specifications
-ARCH_LIST = ["res", "resmemo", "alex", "cameo"]
+ARCH_LIST = ["resmemo", "cameo"]
 MODEL_ARCH = os.environ.get("AUTOTECH_ARCH", "cameo")
 # Automatically gives 0 for resnet, 100 for alexnet, 200 for cnn1d, etc.!
 PORT_OFFSET = (ARCH_LIST.index(MODEL_ARCH) if MODEL_ARCH in ARCH_LIST else 0) * 100
