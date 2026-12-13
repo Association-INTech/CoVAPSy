@@ -1,9 +1,10 @@
-import board
-import busio
-from adafruit_vl53l1x import VL53L1X
 import logging
 import threading
 import time
+
+import board
+import busio
+from adafruit_vl53l1x import VL53L1X
 
 
 class ToF:
@@ -37,4 +38,4 @@ class ToF:
                 time.sleep(0.05)
             except Exception as e:
                 self.log.error(f"Error reading rear ToF sensor: {e}")
-                return None
+                return

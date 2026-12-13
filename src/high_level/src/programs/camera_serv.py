@@ -1,8 +1,8 @@
 # camera_serv.py
 import io
 import logging
-from http import server
 import socketserver
+from http import server
 from threading import Condition
 
 from high_level.autotech_constant import STREAM_PATH

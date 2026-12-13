@@ -202,7 +202,7 @@ class Lidar:
                         m, _ = self.sock.recvfrom(1024)
                         msg = m.decode()
                         handle_measuring(msg)
-                    except socket.timeout:
+                    except TimeoutError:
                         self.log.error("Read timeout, sensor disconnected?")
                         os._exit(1)
             finally:

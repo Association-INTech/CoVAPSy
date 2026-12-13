@@ -1,6 +1,6 @@
 import time
-from drivers.lidar import Lidar
 
+from drivers.lidar import Lidar
 
 IP = "192.168.0.20"
 PORT = 10940
