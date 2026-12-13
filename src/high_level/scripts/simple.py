@@ -79,10 +79,8 @@ def set_steering_degree(angle_deg):
         steering_pwm_max - steering_pwm_min
     ) * angle_deg / (2 * max_steering_angle_deg)
 
-    if steering_pwm > steering_pwm_max:
-        steering_pwm = steering_pwm_max
-    if steering_pwm < steering_pwm_min:
-        steering_pwm = steering_pwm_min
+    steering_pwm = min(steering_pwm, steering_pwm_max)
+    steering_pwm = max(steering_pwm, steering_pwm_min)
 
     pwm_steering.change_duty_cycle(steering_pwm)
 
