@@ -1,31 +1,31 @@
-_Documentation de l'état de la voiture en 2026/2027_  
+_Documentation of the car's state in 2026/2027_  
 # Low level
-Le low level est le code qui tourne sur l'arduino nano et qui gère la communication avec les moteurs, l'asservissement de la vitesse et la lecture du voltage des deux batteries, et le son du buzzer. Il est possible, sur le hat Awake, de changer des jumpers pour donner la gestion de la direction, de la propulsion et la génération du 3v3 à la Raspberry Pi plutôt qu'à l'Arduino.  
-Contrairement au reste du code du projet, le code qui s'y trouve tourne directement sur le microcontrolleur. Au lieu de mettre des fichiers python dans le système de fichier puis de le lancer avec uv, on utilise Arduino IDE ou un autre outil pour compiler et envoyer le code directement dans la mémoire flash de la Arduino. Le code Low Level qui se trouve dans le système de fichier de la Raspberry Pi n'est donc pas le code executé, et le changer ne sert à rien, il faut reflasher la Arduino pour changer son code.  
-  
-La Arduino reçoit de la Raspberry Pi une vitesse cible et une direction cible, et s'arrange pour que la voiture les respecte.
+The low level part of the project is the code that runs on the Arduino nano. It manages the communication with the motors, the speed control, the reading of the battery voltages and the buzzer.  It is possible, on the Awake Hat circuit board, to change jumpers to give control of the motors and the generation of 3v3 power to the Raspberry Pi.  
+The low level is different from the rest of the project because the code is compiled and runs directly on the microcontroller. Rather than writing python files in the file system and running them with uv, we use Arduino IDE or an equivalent tool to compile and upload the code to the Arduino's flash memory. The low level code files that are located in the Raspberry Pi's file system are never executed and changing it is useless. To change the code running on the Arduino, you need to recompile and reflash the code via the Arduino's usb port.  
 
-### Setup avec Arduino IDE
-Le plus simple pour programmer la Arduino est d'utiliser Arduino IDE. Il suffit alors de copier-coller le code qu'on veut téléverser dans un nouveau sketch, et d'utiliser le bouton dédié dans l'IDE.  
-(Il faudrait que quelqu'un qui utilise Arduino IDE complète cette section, je crois qu'il y a des trucs à faire pour ajouter les librairies)
+The Arduino receives a target speed and a target direction from the Raspberry Pi and gives commands to the motors to match those targets.  
 
-### Setup avec Platformio
-Tous les ordinateurs ne sont malheureusement pas capables de faire tourner Arduino IDE. Une alternative est d'utiliser [Platformio](https://platformio.org/install). J'utilise personellement la version CLI, installée via `apt`.   
-Pour l'activer, dans mon installation, il faut activer l'environnement virtuel:
+### Setup with Arduino IDE
+The simplest way to program the Arduino is to use Arduino IDE. All you has to do is copy-paste the code in a new sketch, connect the Arduino in your computer, and use the button in the user interface to upload the code.  
+(Someone who actually uses it should write a more complete guide, I think there are things to do to load the right libraries)  
+
+### Setup with Platformio
+Sadly, not all computers are able to run Arduino IDE. An alternative is using [Platformio](https://platformio.org/install). I personally use the CLI version, installed via `apt`. 
+To activate it, in my installation, you need to activate the virtual environment:  
 ```
 cd ~/.platformio/penv
 source bin/activate
 ```
-Il faut ensuite créer un projet. Créez un nouveau dossier, et mettez y les fichiers suivants:
+Then, you need to create a project. Create a new directory and place the following files in it:  
 ```
 Projet
 ├─ platformio.ini
 └─ src/
    └─ ...
 ```
-Le dossier `src/` contient le code que vous voulez téléverser sur la carte Arduino. Il faut donc copier-coller tous les fichiers de votre code dans ce dossier quand vous voulez compiler. Il peut être utile de se créer un script de compilation en bash qui s'en charge automatiquement.  
-Une fois que vous avez ajouté à `src/` tous les fichiers de code, vous allez pouvoir les compiler. Pour cela, il faut indiquer à platformio comment vous souhaitez les compiler. C'est à ça que sert le fichier `platformio.ini`.  
-La carte que nous utilisons est une Arduino Nano Atmega 286p Le fichier doit donc ressembler à ça:
+The `src/` directory contains the code that you want to upload to the Arduino. You need to copy all your code files to it when you want to compile. It may be useful to create a bash file to do it automatically for you.  
+Once you have added every file to `src/`, you can compile them. To do that, you need to tell platformio how to compile. That's what the `platformio.ini` file is for.  
+The board we use is a Arduino Nano Atmega 328p. The file must look like this:  
 ```
 [env:board]
 platform = atmelavr
@@ -40,8 +40,8 @@ lib_deps =
 	arduino-libraries/Servo
 	greygnome/EnableInterrupt
 ```
-Evidemment, il faut mettre toutes les librairies nécessaires. Au moment de l'écriture, les seules librairies utilisées par le projet sont `Servo` et `EnableInterrupt`.  
-Si vous avez besoin d'une librairie que vous avez oublié d'inclure, platformio vous en informe lors de la compilation. Par exemple, si j'oublie d'indiquer que j'utilise `arduino-librairies/Servo`:
+Of course, you need to list every library you use. At the time of writing of this document, the only libraries needed are `Servo` and `EnableInterrupt`.  
+If you need a library that you forgot to include, platformio will kindly tell you during compilation. For example, if I forget to indicate that I use `arduino-librairies/Servo`:  
 ```
 ***************************************************************
 * Looking for Servo.h dependency? Check our library registry!
@@ -51,7 +51,7 @@ Si vous avez besoin d'une librairie que vous avez oublié d'inclure, platformio 
 *
 ***************************************************************
 ```
-Il suffit alors de lancer la commande `platformio lib search "header:Servo.h"`, et d'ajouter à la liste `lib_deps` le premier resultat:
+You only have to run the command `platformio lib search "header:Servo.h"`, and add to the `lib_deps` list the first result:
 ```
 arduino-libraries/Servo
 Library • 1.3.0 • Published on Thu Nov  6 12:05:42 2025
@@ -59,54 +59,54 @@ Allows Arduino boards to control a variety of servo motors. This library can con
 It makes careful use of timers: the library can control 12 servos using only 1 timer.
 On the Arduino Due you can control up to 60 servos.
 ```
-La commande pour compiler le projet est simplement:  
+The command to compile the project is:  
 ```
 pio run -e board
 ```
-Tout ça est un peu long la première fois, mais au moins c'est une alternative viable à Arduino IDE.
+All of this is a bit long to do the first time, but at least it's a viable alternative to Arduino IDE.  
 
-### Mesure des voltages
-La Arduino mesure le voltage des deux batteries pour les transmettre à la Raspberry Pi, qui les affiche ensuite sur l'écran de la mezzanine. Dans ce but, le potentiel de la borne `+` des deux batteries passe par le connecteur Interface / Hat et arrive sur des pins analogiques de la Arduino (`A2` pour la LiPo, `A3` pour la NiMh).  
-Cependant, ces voltages sont trop hauts pour la Arduino et risqueraient d'endommager les pins si on ne les protégeait pas. On utilise donc des ponts diviseurs de tension.  
-![Schéma pont diviseur de tension](media/pont_div.png)  
-On a alors la formule:  
-![Formule du pont diviseur de tension](media/formule.png)  
-Dans le code, on fait ce calcul:
+### Voltage measure
+The Arduino measures the voltage of both batteries to transmit them to the Raspberry Pi, that then displays them on the mezzanine's screen. To do this, the potentials of the `+` side of both batteries pass through the Interface / Hat connection and arrive on analog pins of the Arduino (`A2` for the LiPo, `A3` for the NiMh).  
+These voltages would be too high for the Arduino to handle and would damage the pins if we didn't protect them. We use voltage dividers for this.  
+![Voltage divider schema](media/pont_div.png)  
+We can deduce the following formula:  
+![Voltage divider formula](media/formule.png)  
+Inside the code, we use it:  
 ```
   voltage_LiPo = analogRead(sensorPin_Lipo) * (5.0 / 1023.0);
   voltage_NiMh = analogRead(sensorPin_NiMh) * (5.0 / 1023.0);
   voltage_LiPo = voltage_LiPo * ((r1_LiPo + r2_LiPo) / r1_LiPo);
   voltage_NiMh = voltage_NiMh * ((r1_NiMh + r2_NiMh) / r1_NiMh);
 ```
-La formule `(5.0 / 1023.0)` correspond à un produit en croix pour obtenir le voltage mesuré. Un pin analogique discrétise le voltage qu'il reçoit (au maximum 5V) en 1024 tranches de 4.88mV, car `5V / 1024 = 4.88mV`. Après lecture, le code reçoit un nombre entre 0 et 1023. Le voltage mesuré par le pin est donc obtenu en multipliant la valeur par la largeur des tranches de voltage.  
-Les résistances utilisées sur la voiture, au moment de l'écriture ont les valeurs suivantes:  
+The formula `(5.0 / 1023.0)` corresponds to a cross multiplication to get the measured voltage. An analog pin discretizes the received voltage (5V maximum) into 1024 steps of 4.88mV, because `5V / 1024 = 4.88mV`. After the read, the program receives a number between 0 and 1023 so the real measured voltage can be obtained by multiplying the number by the width of the voltage steps.  
+The resistors used on the cars, at the time of writing, have the following values:  
 * R1 = 560 Ω
 * R2 = 1 kΩ  
 
-Les voltages mesurés sont ensuite transmis à la Raspberry Pi via la communication I²C.  
-Il peut être important de noter que sur la voiture 1, on a R2 = 1.5 kΩ, jusqu'à ce qu'on refasse son électronique sur le modèle de la voiture 2.  
+The measured voltages are then transmitted to the Raspberry Pi via I²C communication.  
+It can be useful to note that on car number 1, we have R2 = 1.5 kΩ, until we redo its electronics on the same format as car number 2.  
 
 ### Communication avec les moteurs
-Les moteurs sont actionnés par des appels à la bibliothèque Arduino Servo. Je n'ai pas encore étudié le driver (un Tamiya ESC) en lui même, mais l'utilisation basique des moteurs est plutôt simple. La carte Arduino envoie des signaux [pwm](https://en.wikipedia.org/wiki/Pulse-width_modulation) au driver du moteur de propulsion ainsi que directement au moteur de direction. Pour le moteur de direction, la valeur du pwm donne au moteur l'angle qu'il doit prendre. Pour le moteur de propulsion, le pwm indique au driver la vitesse qu'on veut donner au moteur. Bien sûr, ce n'est pas une vitesse en mètre par secondes, et on a donc besoin de mesurer la vitesse avec la fourche optique, puis d'effectuer un asservissement.  
-Pour les deux moteurs, la valeur 1500 pour le pwm correspond à la position neutre. Pour la direction, écrire 1500 correspond à mettre les roues droites, et pour la propulsion, cela correspond à arrêter la voiture.  
-La mise en marche arrière de la voiture est un peu complexe. Il faut commencer par mettre la voiture au point neutre (arrêter le moteur) puis la mettre en reverse très fort, et revenir au point neutre avant de pouvoir reculer. Le recul se fait ensuite avec un pwm inferieur à 1500.  
-La vitesse de la voiture est bridée dans le low level par les variables `motor_min_pwm` et `motor_max_pwm`, qui sont les bornes de l'intervalle de valeurs qu'on peut envoyer au moteur. Il faut changer `motor_max_pwm` si on veut faire avancer la voiture plus vite.  
-Les valeurs pwm qu'on peut envoyer au moteur de direction sont également encadrées par deux variables `dir_min_pwm` et `dir_max_pwm`, mais la valeur de ces bornes change selon la voiture car elles sont spécifiques à chaque moteur.
+The motors are driven by calls to the Arduino Servo library. It have not studied the driver yet (it's a Tamiya ESC, technical documentation is hard to find), but the basic controls of the motors are rather simple. The Arduino sends [pwm](https://en.wikipedia.org/wiki/Pulse-width_modulation) signals to the driver of the propulsion motor and directly to the direction motor. For the direction, the pwm value gives the angle that the motor needs to have. For the propulsion, the pwm value gives the speed that we want the motor to have. Of coures, it's not a speed in meters per second, and we need the optical forked sensor to measure the actual speed we gave to the motor, then we use a regulator to match the reveived order.  
+For both motors, the pwm value 1500 is the middle value. A pwm 1500 to the direction servo corresponds to wheels going straight forward, and it means stopping when sent to the propulsion motor.  
+Reversing is a bit complex. We need to start by stopping the car's propulsion, then reversing very hard, then going back to a stop, and then we can go in reverse. Reversing is done with pwm signals below 1500.  
+The car's maximum speed is capped in the low level software by the variables `motor_min_pwm` and `motor_max_pwm`, that represent the limit of the pwm values we can send to the motors. To make the car go faster, we can change the value of `motor_max_pwm`.
+The variables `dir_min_pwm` are `dir_max_pwm` are the equivalent for the direction servo. Beware, though, because these values are specific to every motor, and need to be changed for every different car.
 
 ### Asservissement
-Faut lire [wikipedia](https://fr.wikipedia.org/wiki/R%C3%A9gulateur_PID), pour l'instant c'est trop mathématique pour moi. À coté des consignes de vitesse et de direction sont reçues par I²C et la vitesse est calculée par des interruptions déclenchées par la fourche optique et des petites formules (cf. le code), puis ça fait un lissage en renvoyant la moyenne des 3 dernières mesures.
+You have to read [wikipedia](https://fr.wikipedia.org/wiki/R%C3%A9gulateur_PID), right now it's too much mathematics for me. Speed and direction orders are received via I²C, and the car's speed is measured using interrupts triggered by the optical forked sensor and a little bit of maths (see the code), then we harmonize it by computing the mean of the last three measures.  
 
 ### Communication I²C
-Pour assurer la communication entre la Arduino et la Raspberry Pi, on utilise [le protocole I²C](https://fr.wikipedia.org/wiki/I2C). Les lignes SDA et SCL sont partagées par l'Arduino, la Raspberry Pi, l'écran de la mezzanine s'il est présent, l'accéleromètre de la mezzanine s'il est présent, le ToF et les deux ports I²C superflus de l'interface.  
-Les pins utilisés sont:  
-* A4/D18 pour la ligne SDA de la Arduino
-* A5/D19 pour la ligne SCL de la Arduino  
-* GPIO 2 pour la ligne SDA de la Raspberry Pi
-* GPIO 3 pour la ligne SDA de la Raspberry Pi
+To send information between the Arduino and the Raspberry Pi, we use the [I²C protocol](https://fr.wikipedia.org/wiki/I2C). The SDA and SCL lines are shared by the Arduino, the Raspberry Pi, the mezzanine screen, the accelerometer, the ToF and the two extra ports on the interface.  
+The pins we use are:  
+* A4/D18 For the Arduino's SDA
+* A5/D19 For the Arduino's SCL  
+* GPIO 2 For the Raspberry Pi's SDA
+* GPIO 3 For the Raspberry Pi's SCL
 
-La Arduino ne parle directement en I²C qu'à la Raspberry Pi dans le code écrit au moment de l'écriture. Cependant, il est possible d'imaginer, par exemple, que l'accéleromètre soit géré par la Arduino via l'interface I²C.  
-La Raspberry Pi peut soit envoyer des données, soit demander des données à la Arduino. Chacun de ces deux évenement est géré par un callback que la bibliothèque `Wire` nous permet de définir. Dans le code, cela correspond aux fonctions `receiveEvent` (la Arduino reçoit des données) et `requestEvent` (la Raspberry Pi demande des données à l'Arduino).  
-* Dans `receiveEvent`, la structure qui est reçue est envoyée de la manière suivante par la Raspberry Pi:
+The Arduino only communicates with the Raspberry Pi through I²C at the time of writing, though it is possible to imagine, for example, that the accelerometer could be managed by the Arduino via its I²C interface.  
+The Raspberry Pi can either send data, or request data. Both of these events are managed by callbacks the the `Wire` library allows us to set. In the code, this corresponds to the functions named `receiveEvent` (The Arduino receives data) and `requestEvent` (The Raspberry Pi asks for data).  
+* In `receiveEvent`, the structure we receive is sent using the following line in the Raspberry Pi's python code:
   ```
   data = struct.pack(
     "<ff",
@@ -114,54 +114,51 @@ La Raspberry Pi peut soit envoyer des données, soit demander des données à la
     float(self.serveur.direction),
   )
   ```
-  La Arduino reçoit 9 octets:
-  + Un octet de commande (à ignorer)
-  + 4 octets de vitesse
-  + 4 octets de direction
-* Dans `requestEvent`, la structure envoyée est `{voltage_LiPo, voltage_NiMh, vitesse}`.
+  The Arduino receives 9 bytes:
+  + A command byte (ignored)
+  + 4 bytes for speed
+  + 4 bytes for direction
+* In `requestEvent`, the structure we send is `{voltage_LiPo, voltage_NiMh, vitesse}`.
 
-L'absence de communication I²C pendant 150 millisecondes déclenche un comportement par défaut dans la fonction `loop` où les roues avant sont remises droites et la propulsion est arrêtée. Tant que la voiture ne reçoit pas de nouvelle commande, la direction et la vitesse ne sont plus mis à jour (la voiture bouge plus, quoi), et le voltage des batteries n'est plus mis à jour non plus, parce que le code qui calcule le voltage est géré au même endroit.  
+The absence of I²C communication during 150 milliseconds triggers a default idle behaviour in the `loop` function that straightens the wheels and stops the propulsion. Until the car receives a new command, the direction and speed are not updated anymore (the car does not move), and the battery voltages are not computed either, because the function that does that is called in the main loop, using the same mechanism that calls the functions to update the car's speed and direction.  
 
-Les composants n'utilisent pas tous les mêmes niveaux d'alimentation. Enfin, ils pourraient tous utiliser du 3V3, mais le ToF est actuellement alimenté en 5V. Cela introduit le besoin d'avoir un level shifter, qui va transformer les signaux 3V3 en signaux 5V. Cela est dû au fait que le niveau logique HIGH de l'I²C est de [0,7 * Vdd à Vdd](https://fr.wikipedia.org/wiki/I2C#Niveaux_%C3%A9lectriques), et le Vdd n'est pas le même pour le ToF que pour le reste du circuit I²C. On prend donc le risque, sans level shifter, que le ToF ne voit pas une partie des signaux HIGH envoyés par la Raspberry Pi, et que ça casse la communication. Le level shifter utilisé est un [PCA9517-112](https://www.nxp.com/docs/en/data-sheet/PCA9517.pdf).
+Not every chip uses the same voltage level as the others. Well, they could all use 3v3, but the ToF is powered with 5V at the time of writing. This introduces the need to have a level shifter, that transforms 3v3 signals into 5V signals. This is due to the fact that the HIGH logic level in I²C is any voltage between [0,7 * Vdd and Vdd](https://fr.wikipedia.org/wiki/I2C#Niveaux_%C3%A9lectriques), and Vdd isn't the same for the ToF and the rest of the I²C circuit. Without a level shifter, maybe the ToF might miss some oscillations of the signal and hang up the communication bus. The level shifter we use is a [PCA9517-112](https://www.nxp.com/docs/en/data-sheet/PCA9517.pdf).
 
 ### Organisation du code
-_Tous les chemins sont donnés à partir de `CoVAPSy/src/low_level/src/`_  
-Le code hérité de l'année dernière est stocké dans le fichier `Asserv.ino`.  
-Dans le code rénové, les constantes du code (numéro des pins, constantes des moteurs, valeurs des composants...) sont stockées dans le fichier `config.ino`. Le reste du code est pour l'instant dans le fichier `AsservRefactor.ino`.  
-Le dossier `CoVAPSy/src/low_level/src/TestCode/` contient tout un tas de codes pour la Arduino qui n'effectuent qu'une seule fonction simple. Ils sont là pour être facilement trouvés et uploadés sur la Arduino à la place du programme d'asservissement pour tester une seule fonction de la carte.  
-Le code rénové est le même que l'ancien, à la différence que les constantes sont séparées, et que le fichier de configuration définit avec un `#define` soit `VOITURE1`, soit `VOITURE2`, puis en déduit le pin de la direction et les constantes des moteurs (`VOITURE1` correspond à la voiture la plus ancienne, `VOITURE2` correspond à la voiture Awake).  
-La constante `SOUND_ON` permet de définir si la carte Arduino doit émettre du son par le buzzer lors de sa mise en route ou pas.  
+_Every path is given using `CoVAPSy/src/low_level/src/` as the working directory_  
+The constants of the code (pin numbers, motor constants, component values...) are stored in the file `config.ino`. The rest of the code is in the file `Asserv.ino`.  
+The directory `CoVAPSy/src/low_level/src/TestCode/` contains a bunch of codes that can be flashed on the Arduino and that implement a single simple task. They are used to replace the main code and easily test a single behaviour when needed.  
+To choose which car to compile for, you can define with a `#define` directive either `VOITURE1` for the oldest car or `VOITURE2` for the Awake car, and the code will automatically choose which constants to use for the pins, the direction motor constants and such.
+The constant `SOUND_ON` allows to define wether the Arduino does a little bip when it turns on.  
 
 ### Electronique
-![Pinout de la Arduino](media/arduino_pinout.png)  
-![Pinout de la Raspberry Pi](media/rpi_pinout.png)  
-Les [PCB](https://fr.wikipedia.org/wiki/Circuit_imprim%C3%A9) qui décrivent l'électronique de la voiture 2 sont accessibles sur [cette page cadlab](https://cadlab.io/project/30307/dev/files) (attention à bien être sur la branche dev).  
-Je ne sais pas qui a fait l'électronique d'origine de la voiture 1. L'électronique de la voiture 2 a été faite par Adam l'année précedente pour le challenge Awake.  
-L'électronique Awake comprend deux interrupteurs. Le premier se situe à l'arrière de la voiture, sur la mezzanine. Il sert à couper le courant 5V à la carte Hat. Le deuxième est en dessous de la grosse plaque, collé au bas du chassis sur la droite de la voiture (la droite en regardant la voiture par derrière), à coté du hacheur (le driver du moteur de propulsion) et permet de le couper, et donc de couper la propulsion. **Le LiDAR n'a pas d'interrupteur et fonctionne en continue quand il est alimenté. Il faut donc débrancher la LiPo dès que l'on n'utilise plus la voiture**. Sinon, la batterie se vide vite et c'est relou le jour de la compétition, ou juste quand on veut bosser.  
-Le ToF doit être un [VL53L1X-SATEL](https://www.st.com/resource/en/data_brief/vl53l1x-satel.pdf).  
-La centrale inertielle doit être un [BNO055](https://www.mouser.fr/datasheet/3/1046/1/bst_bno055_ds000.pdf).  
-L'écran est l'écran OLED standard pour Arduino. Je n'ai pas la référence du composant mais globalement tous les tutoriels parlent de cet écran. Il faut juste faire attention à ce que l'ordre des pins soit bon pour pouvoir le brancher: il faut avoir `Vcc, GND, SCL, SDA`.  
-Lorsqu'on soude des composants électroniques, il faut essayer au maximum de les rendre intechangeables, en ne soudant pas directement le composant sur le PCB. Il est mieux de souder d'abord des ports de connexion, puis de clipser le composant sur le port. Cela permet de réparer et de débugger beaucoup plus facilement.
+![Arduino Nano pinout](media/arduino_pinout.png)  
+![Raspberry Pi pinout](media/rpi_pinout.png)  
+The files that describe the [PCB](https://fr.wikipedia.org/wiki/Circuit_imprim%C3%A9) of car number 2 are stored on [this cadlab repository](https://cadlab.io/project/30307/dev/files) (make sure you're on the dev branch). It was made by Adam for the Awake challenge, after CoVAPSY in 2026.  
+The Awake electronics carry two switches. The first is at the back of the car, on the mezzanine. It cuts the 5V power to the Hat card. The second is on the underside of the chassis on the right of the car (on the right while looking at the car from the back), besides the chopper (the propulsion motor's driver) and cuts its power, thus disabling propulsion. **The LiDAR has no off switch and continually works while it's powered. You have to unplug the LiPo whenever you don't use the car to stop it draining the battery**. Else, the battery life is very short and it can be problematic on the day of the competition. If the battery reaches 0V, it gets even worse, because resurecting it is complicated.  
+The ToF is a [VL53L1X-SATEL](https://www.st.com/resource/en/data_brief/vl53l1x-satel.pdf).  
+The accelerometer is a [BNO055](https://www.mouser.fr/datasheet/3/1046/1/bst_bno055_ds000.pdf).  
+The screen is the standard Arduino OLED screen. I do not have the component reference, but pretty much every Arduino screen tutorial target this screen. You just have to pay attention to the order of the pins to be able to plug it in. You have to have a screen with `Vcc, GND, SCL, SDA`.
+When soldering electronic components, you should try, as much as possible, to make them replaceable by not soldering directly the component on the PCB. It's better to solder connection ports first, then using them to connect the components. For example, the accelerometer is not directly placed on the mezzanine, but there is a slot to place its pins. This allows for easier debugging and better maintenability.  
 
 ### Hardware
-Les modèles 3D format STL utilisés pour la voiture sont stockés dans `CoVAPSy/docs/Hardware/3D_model`. Ce ne sont que ceux qui ont été faits par les membres d'Autotech. D'autres modèles 3D, comme la plaque ou les pare chocs sont stockés directement dans [le repo officiel de CoVAPSy](https://github.com/ajuton-ens/CourseVoituresAutonomesSaclay/tree/main/Hardware/pieces_mecaniques_stp_dxf).  
+The STL files of the 3D models are stored in `CoVAPSy/docs/Hardware/3D_model`. This directory only contains the models that were created by Autotech membres. Other 3D models, such as the mezzanine or the bumpers, can be found directly in the [official CoVAPSy repository](https://github.com/ajuton-ens/CourseVoituresAutonomesSaclay/tree/main/Hardware/pieces_mecaniques_stp_dxf).  
 
 ### Mise en route de la voiture
-* Pour l'électronique Awake:  
-  + Brancher les deux batteries (LiPo, NiMh)
-  + Fermer l'interrupteur du hacheur qui se trouve sur la droite de la voiture, fixé sur le bas du chassis, juste à côté du hacheur et du moteur
-  + Fermer l'interrupteur des microcontrolleurs, juste à côté de l'écran sur la mezzanine
-  + Se ssh sur la voiture
-  + Aller dans le répertoire source du high level (`cdco`)
-  + Lancer le serveur (`uvrun`)
-  + Aller sur le site ou utiliser l'écran pour sélectionner l'IA ou un programme de télécommande (Le site se trouve à http://ip:8001/, avec l'ip affichée sur l'écran de la voiture. Cette ip est 192.168.1.21 sur Intech_Premier)
-  + Pour télécommander la voiture, il faut d'abord connecter une manette en bluetooth à la Raspberry Pi. Pour mettre la manette en mode connection, il faut tenir appuyé le bouton Home (au milieu de la manette vers le bas) et le bouton de connection (petit bouton en haut à gauche du pad central de la manette) jusqu'à ce que les LEDs du pad central se mettent à clignoter en violet.  
-  L'adresse MAC de la manette de PS4 est `C4:5D:FD:05:06:07`. On execute ensuite `bluetoothctl`, puis `connect C4:5D:FD:05:06:07`.  
-  À chaque fois que je le fais, je dois lancer le REPL de bluetoothctl une première fois, lancer la commande `connect`, puis ça marche pas, et il faut `exit` puis recommencer et là ça marche.
-* Pour l'électronique de la première voiture:
-  + Effectuer les mêmes étapes que pour l'électronique Awake, plus fermer l'interrupteur qui se trouve sur l'arrière de la boite noire en dessous de l'écran (par derrière je veux dire entre la boite et le point de montage de la caméra). Le serveur est censé se lancer automatiquement, sans avoir besoin de se ssh. L'ip de la voiture sur IntechPremier est 192.168.1.20.
+* For the Awake electronics:  
+  + Plug in both batteries (LiPo, NiMh)
+  + Switch on both switches, the one on the side of the motor and the one on the back of the mezzanine
+  + ssh on the car
+  + Go to the high level source directory (`cdco`)
+  + Launch the server (`uvrun`)
+  + Go to the website or use the screen to select the AI or the remote control program (The url is http://ip:8001/, with the ip displayed on the screen at the back of the car. This ip is 192.168.1.20 for the first car and 192.168.1.21 for the second on INTECH_Premier)
+  + To control the car remotely, you first need to connect the controller to the Raspberry Pi via bluetooth. To enter connection mode on the controller, you need to hold down the Home button (in the middle of the controller) and the connection button (small button on the upper part of the controller, on the left of the central pad) until the LEDs of the central pad blink in purple. The MAC address of the PS4 controller is `C4:5D:FD:05:06:07`. We can then run `bluetoothctl` on the Raspberry Pi, then `connect C4:5D:FD:05:06:07`.  
+  Every time I do it, I have to run bluetoothctl a first time, then try to connect, then it does nothing, then I do `exit`, then try again and then it works.
+* For the old electronics:
+  + The steps are the same as for the Awake electronics, plus you need to close the switch at the back of the black box that's on the back of the car, below the screen (By "on the back of the box", I mean between the box and the mount point of the camera). The server is supposed to start by itself, without the need for a ssh. It may take a minute or two to start. Note that you will still need to ssh if you want to connect a controller.
 
-### Résolution de bugs
-* Si la direction ne marche pas, peut être que le code de la Arduino est compilé pour la mauvaise voiture. Le pin de la direction n'est pas le même sur l'électronique Awake et la nouvelle électronique. Un message est envoyé sur l'output serial quand la Arduino effectue son setup pour indiquer quelle version du code est dessus.
-* Si l'I²C ne marche pas, peut être que le level shifter a cramé. Sur l'électronique Awake, il est situé sur le dessous du PCB Hat. Je recommande de programmer la Arduino pour qu'elle envoie un signal periodique sur ses ports I²C puis de regarder à l'oscilloscope où le signal disparaît.
-* Si les cartes Arduino et Raspberry Pi ne s'allument pas parce que le hat ne reçoit pas ses 5v, ou si il n'y a pas de courant là où il devrait y en avoir, il peut être utile de prendre un voltmètre et, en partant de la batterie, suivre la trace qui transporte le voltage qui nous interesse jusqu'à trouver l'endroit où on le perd. La cause peut être un point de soudure qui a lâché, et on peut le vérifier en appuyant sur le point par différents angles pour vérifier si le forcer à se coller au cuivre dans le PCB rétablit la connexion.
+### Troubleshooting
+* If the direction does not work, maybe the Arduino code is compiled for the wrong car. The pin for the direction is not the same on the two cars' electronics. A message is sent on the serial output when the Arduino starts to indicate which car the code is compiled for.  
+* If the propulsion does not work, maybe the cable has unplugged from the interface. It's not very well attached.
+* If the I²C communication doesn't work, maybe the level shifter is broken. On the Awake electronics, it's positioned below the Hat PCB. I recommand programming the Arduino to send a periodic high / low signal on its I²C ports, then use the oscilloscope to follow the signal until you can see where it disappears.
+* If the Arduino and Raspberry Pi refuse to turn on because the hat does not receive 5V, or if there is no current where there should be some, it can be useful to take a voltmeter and, starting from the battery, follow the path of the voltage we need, until we find where it disappears. The cause can be a solder point that broke and does not maintain the connection correctly anymore.
