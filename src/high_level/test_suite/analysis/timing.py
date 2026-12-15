@@ -41,6 +41,9 @@ def inference(bench: dict, loop: dict, meta: dict) -> dict:
                     action_age_at_end_ms=pct((loop["t_done_ns"][m] - loop["scan_t_ns"][m]) / 1e6),
                 )
         out[name] = res
+    for name, m in meta.get("models", {}).items():
+        if "error" in m:
+            out[name] = {"skipped": m["error"]}
     return out
 
 

@@ -180,6 +180,16 @@ def proc_inference(args) -> None:
                     cam = rng.choice(np.array([-1.0, 0.0, 1.0], np.float32), size=spec.cam_res)
                 return scan, r, cam
 
+            # --- pre-flight: a model the production Driver cannot feed (e.g. old 4D "input" exports)
+            # must not kill the whole session; log it and move on to the next model.
+            try:
+                _, r, cam = inputs()
+                d.step(r, cam)
+            except Exception as e:
+                print(f"[inference] {name}: SKIPPED, Driver.step failed: {e!r}")
+                rig.run.event("model_step_error", model=name, error=repr(e))
+                models_meta[name]["error"] = repr(e)
+                continue
             # --- A: back-to-back micro-benchmark
             for _ in range(args.warmup):
                 _, r, cam = inputs()
