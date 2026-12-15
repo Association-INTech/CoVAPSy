@@ -43,7 +43,7 @@ class Lidar:
         return sock
 
     # decode 3 byte integer data line
-    def decode_distance(self, data):
+    def decode_distance(self, data) -> list: # does not return the np.array careful !
 
         def partition(n: int, lst):
             for i in range(0, len(lst), n):
