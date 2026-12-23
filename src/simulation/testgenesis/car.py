@@ -21,20 +21,19 @@ class Car:
                 draw_debug=True
             )
         )
-
         self.camera = scene.add_camera(
             res=(640, 480),
             pos=(3, 0, 2),
             lookat=(0, 0, 0.5),
             GUI=False,
+            fov=50
         )
 
-        
+
         pos = np.array([0.1, 0.0, 0.15])
         quat = gs.utils.geom.euler_to_quat(np.array([90,0,-90]))
 
         self.cam_offset = gs.utils.geom.trans_quat_to_T(pos, quat)
-
 
     def drive(self, speed, steering, dt=0.01):
         v = speed / 3.6

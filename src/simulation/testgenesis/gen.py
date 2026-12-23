@@ -105,6 +105,24 @@ for k in range(len(green_blocks)):
                 surface=gs.surfaces.Smooth(color=c,opacity=1.0,roughness=1
             )
         )
+scene.add_light(
+    pos=(0.0, 0.0, 10.0),
+    dir=(0.3, 0.2, -1.0),
+    color=(1.0, 1.0, 1.0),
+    intensity=1.0,
+    directional=True,
+    castshadow=False,
+    cutoff=90.0,
+)
+scene.add_light(
+    pos=(0.0, 0.0, 10.0),
+    dir=(-0.3, -0.2, -1.0),
+    color=(1.0, 1.0, 1.0),
+    intensity=1,
+    directional=True,
+    castshadow=False,
+    cutoff=90.0,
+)
 
 
 car = Car(scene, pos=(0, 0, 0.07))
@@ -112,8 +130,8 @@ car = Car(scene, pos=(0, 0, 0.07))
 scene.build()
 car.camera.attach(car.body.links[0], car.cam_offset)
 
-for i in range(10000):
-    car.drive(speed=3, steering=0.2)
+for i in range(5000):
+    car.drive(speed=3, steering=0)
     scene.step()
     car.camera.move_to_attach()
 
