@@ -1,5 +1,9 @@
 import generation
 import genesis as gs
+import numpy as np
+import matplotlib.pyplot as plt
+import cv2
+
 from car import Car
 
 
@@ -11,8 +15,10 @@ gs.init(backend=gs.gpu)
 
 scene = gs.Scene(
     show_viewer=True,
-    sim_options=gs.options.SimOptions(dt=0.01)
+    sim_options=gs.options.SimOptions(dt=0.01),
+    renderer=gs.renderers.BatchRenderer()
 )
+
 plane = scene.add_entity(gs.morphs.Plane(),surface=gs.surfaces.Smooth(color=(0.5,0.5,0.5),opacity=1.0,roughness=1))
 
 
@@ -104,8 +110,14 @@ for k in range(len(green_blocks)):
 car = Car(scene, pos=(0, 0, 0.07))
 
 scene.build()
+car.camera.attach(car.body.links[0], car.cam_offset)
 
 for i in range(10000):
     car.drive(speed=3, steering=0.2)
     scene.step()
-    print(car.get_lidar())
+    car.camera.move_to_attach()
+
+    if i % 1000== 0:
+        print(car.get_lidar())
+        rgb = car.get_camera_image()
+        plt.imsave("curry.png", rgb.cpu().numpy())
