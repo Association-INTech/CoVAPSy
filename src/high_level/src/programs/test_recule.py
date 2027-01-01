@@ -22,9 +22,11 @@ from high_level.autotech_back_constant import (
     CAMERA_TOUCH_COLUMN_RATIO,
     CALIBRATION_LIDAR_WAIT,
 )
-from programs.car import Crashcar
+from programs.car import Car, Crashcar
 
 LOG_PERIOD = 0.2
+MANEUVER_HOLD_TIME = 1.0  # the crash must last this long before the car moves (time to take your hands off)
+MANEUVER_PERIOD = 0.02  # period of the maneuver loop
 # Lidar calibration only:
 # MEASURE_SAMPLES = 50  # number of different Lidar scans in one measure
 # MEASURE_MAX_STD = 0.05  # above, the car or the wall probably moved during the measure
@@ -102,14 +104,15 @@ class Test_recule(Program):
         self.running = False
         self.crash_car = None
         self.camera_zones = None
+        self.command = (0.0, 0.0)  # (direction, speed), only changed by the maneuver test
 
     @property
     def target_speed(self) -> float:
-        return 0.0
+        return float(self.command[1]) if self.running else 0.0
 
     @property
     def direction(self) -> float:
-        return 0.0
+        return float(self.command[0]) if self.running else 0.0
 
     @property
     def lidar(self):
@@ -140,35 +143,62 @@ class Test_recule(Program):
         if not self.running:
             return
         if has_lidar:
-            self.log.info("CRASH_TEST: Lidar found, crash detection test")
-            self.main_lidar()
+            self.log.info("CRASH_TEST: Lidar found, maneuver test")
+            self.main_maneuver()
         else:
             self.log.info("CRASH_TEST: no Lidar, camera calibration")
             self.main_camera()
 
-    def main_lidar(self) -> None:
-        """Test the crash detection of car.py (same code as in race). The car never moves."""
-        self.crash_car = Crashcar(LIDAR_N_RAYS, np.deg2rad(FOV_DEG), self.server)
-        self.log.info("CRASH_TEST: car stopped, waiting for a crash")
+    def main_maneuver(self) -> None:
+        """
+        Test one maneuver of car.py (same code as in race): the car waits without moving,
+        does the maneuver of the zone when a crash is detected, then does not move anymore.
+        Start the program again to do another test.
+        """
+        self.command = (0.0, 0.0)
+        try:
+            self.crash_car = Crashcar(LIDAR_N_RAYS, np.deg2rad(FOV_DEG), self.server)
+            car = Car(None, self.server, input_type="lidar")
+            if car.tof is None:
+                self.log.warning("MANEUVER_TEST: no rear ToF, maneuvers with reverse will be stopped")
+            self.log.info("MANEUVER_TEST: car stopped, waiting for a crash")
 
-        previous_zone = None
-        last_log = 0.0
-        while self.running:
-            try:
-                self.crash_car.update(np.asarray(self.lidar.r_distance, dtype=np.float32) / 1000)
-                zone = self.crash_car.crash_zone
+            # 1. Wait for a crash that lasts MANEUVER_HOLD_TIME
+            crash_start = None
+            while True:
+                if not self.running:
+                    return
+                lidar_m = np.asarray(self.lidar.r_distance, dtype=np.float32) / 1000
+                self.crash_car.update(lidar_m)
+                if not self.crash_car.crashed:
+                    crash_start = None
+                elif crash_start is None:
+                    crash_start = time.time()
+                elif time.time() - crash_start >= MANEUVER_HOLD_TIME:
+                    break
+                time.sleep(CRASH_DETECTION_PERIOD)
 
-                if zone is None:
-                    previous_zone = None
-                elif previous_zone is None or (
-                    zone != previous_zone and time.time() - last_log >= LOG_PERIOD
-                ):
-                    self.log.info(f"CRASH_TEST: CRASH zone={zone} ({ZONE_NAMES[zone]}) | {self.describe()}")
-                    previous_zone = zone
-                    last_log = time.time()
-            except Exception as e:
-                self.log.error(f"CRASH_TEST error: {e}")
-            time.sleep(CRASH_DETECTION_PERIOD)
+            # 2. Do the maneuver
+            zone = self.crash_car.crash_zone
+            self.log.info(f"MANEUVER_TEST: CRASH zone={zone} ({ZONE_NAMES[zone]}) | {self.describe()}")
+            car.start_maneuver(zone, lidar_m)
+            last_step = None
+            while self.running and car.state == 1:
+                self.command = car.run_maneuver()
+                if car.state == 1 and car.maneuver_step != last_step:
+                    last_step = car.maneuver_step
+                    direction, speed, duration = car.maneuver[last_step]
+                    self.log.info(
+                        f"MANEUVER_TEST: step {last_step + 1}/{len(car.maneuver)} "
+                        f"direction={direction} speed={speed} duration={duration}s"
+                    )
+                time.sleep(MANEUVER_PERIOD)
+            self.log.info("MANEUVER_TEST: end, the car does not move anymore. Start again for another test")
+        except Exception as e:
+            self.log.error(f"MANEUVER_TEST error, car stopped: {e}")
+        finally:
+            # 3. Do not move anymore
+            self.command = (0.0, 0.0)
 
     def describe(self) -> str:
         """Values used by the crash rule, with their limits ('*' = limit exceeded)."""
@@ -185,8 +215,36 @@ class Test_recule(Program):
             f"(z1={r[1]:.2f} z2={r[2]:.2f} z3={r[3]:.2f}) balance z3-z1={r[3] - r[1]:+.2f}"
         )
 
+    # ---- Crash detection test (the car never moves). To use it again: uncomment this part, then call
+    # self.main_lidar() instead of self.main_maneuver() in main()
+
+    # def main_lidar(self) -> None:
+    #     """Test the crash detection of car.py (same code as in race). The car never moves."""
+    #     self.crash_car = Crashcar(LIDAR_N_RAYS, np.deg2rad(FOV_DEG), self.server)
+    #     self.log.info("CRASH_TEST: car stopped, waiting for a crash")
+    #
+    #     previous_zone = None
+    #     last_log = 0.0
+    #     while self.running:
+    #         try:
+    #             self.crash_car.update(np.asarray(self.lidar.r_distance, dtype=np.float32) / 1000)
+    #             zone = self.crash_car.crash_zone
+    #
+    #             # Only crashes are logged: at the start, then if the zone changes (at most every LOG_PERIOD)
+    #             if zone is None:
+    #                 previous_zone = None
+    #             elif previous_zone is None or (
+    #                 zone != previous_zone and time.time() - last_log >= LOG_PERIOD
+    #             ):
+    #                 self.log.info(f"CRASH_TEST: CRASH zone={zone} ({ZONE_NAMES[zone]}) | {self.describe()}")
+    #                 previous_zone = zone
+    #                 last_log = time.time()
+    #         except Exception as e:
+    #             self.log.error(f"CRASH_TEST error: {e}")
+    #         time.sleep(CRASH_DETECTION_PERIOD)
+
     # ---- Lidar calibration (used to choose the limits). To use it again: uncomment this part and the
-    # MEASURE_ constants, then call self.main_lidar_calibration() instead of self.main_lidar() in main()
+    # MEASURE_ constants, then call self.main_lidar_calibration() instead of self.main_maneuver() in main()
 
     # def main_lidar_calibration(self) -> None:
     #     self.crash_car = Crashcar(LIDAR_N_RAYS, np.deg2rad(FOV_DEG), self.server)

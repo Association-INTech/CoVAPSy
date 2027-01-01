@@ -42,9 +42,10 @@ from high_level.autotech_back_constant import (
     LIMIT_CRASH_RATIO_ZONE4,
     LIMIT_CRASH_SCORE_FRONT,
     LIMIT_CRASH_BALANCE,
-    CRASH_SIDE_SPEED,
+    CRASH_PAUSE_TIME,
     CRASH_SIDE_STEER_TIME,
-    CRASH_SIDE_STRAIGHT_TIME,
+    CRASH_SIDE_REALIGN_TIME,
+    CRASH_CORNER_STRAIGHT_TIME,
     CRASH_CORNER_BACK_TIME,
     CRASH_CORNER_REALIGN_TIME,
     CRASH_FRONT_BACK_TIME,
@@ -55,7 +56,11 @@ from high_level.autotech_back_constant import (
     CRASH_STALL_SPEED,
 )
 
-GREEN_WALL_SIDE = 1 # +1 = gauche, -1 = droite, TODO : le calculer manuellement grace a la camera au debut de la course
+GREEN_WALL_SIDE = -1  # +1 = left, -1 = right (race rules: green on the right, red on the left). TODO: compute it with the camera at the start of the race
+
+# Steering: if the car turns the wrong way, swap these two values (every maneuver follows)
+STEER_LEFT = MAX_ANGLE
+STEER_RIGHT = MIN_ANGLE
 
 from programs.camera_proxy import CameraProxy, COLOUR_KEY
 
@@ -247,45 +252,55 @@ class Car:
             self.turn_around()
 
     def plan_maneuver(self, zone, lidar_m):
-        fwd, back = FORWARD_SPEED, BACK_SPEED
+        """
+        Return the list of steps (direction, speed, duration) for a crash zone.
+        In reverse, steering right turns the nose to the left (and the opposite).
+        A step with a speed of 0 lets the car stop and the wheels turn before moving.
+        """
+        fwd, back, pause = FORWARD_SPEED, BACK_SPEED, CRASH_PAUSE_TIME
 
-        if zone == 0:
-            return [(MAX_ANGLE, fwd, CRASH_SIDE_STEER_TIME),
-                    (0.0, fwd, CRASH_SIDE_STRAIGHT_TIME)]
-        if zone == 4:
-            return [(MIN_ANGLE, fwd, CRASH_SIDE_STEER_TIME),
-                    (0.0, fwd, CRASH_SIDE_STRAIGHT_TIME)]
+        # Sides: the car is along the wall. Move away from it, then steer back to be parallel to it again
+        if zone in (0, 4):
+            away, toward = (STEER_LEFT, STEER_RIGHT) if zone == 0 else (STEER_RIGHT, STEER_LEFT)
+            return [(away, 0, pause),
+                    (away, fwd, CRASH_SIDE_STEER_TIME),
+                    (toward, fwd, CRASH_SIDE_REALIGN_TIME)]
 
-        if zone == 1:
-            return [(MIN_ANGLE, back, CRASH_CORNER_BACK_TIME),
-                    (MAX_ANGLE, fwd, CRASH_CORNER_REALIGN_TIME)]
-        if zone == 3:
-            return [(MAX_ANGLE, back, CRASH_CORNER_BACK_TIME),
-                    (MIN_ANGLE, fwd, CRASH_CORNER_REALIGN_TIME)]
-        
+        # Front corners: straight back to free the wheel, turn the nose away from the wall in reverse, then leave
+        if zone in (1, 3):
+            away, toward = (STEER_LEFT, STEER_RIGHT) if zone == 1 else (STEER_RIGHT, STEER_LEFT)
+            return [(0, 0, pause),
+                    (0, back, CRASH_CORNER_STRAIGHT_TIME),
+                    (toward, back, CRASH_CORNER_BACK_TIME),
+                    (away, 0, pause),
+                    (away, fwd, CRASH_CORNER_REALIGN_TIME)]
+
+        # Front: choose the side to go to, long reverse that turns the nose to this side, then leave
         if zone == 2:
-            color = self.wall_color_at_crash
-            if color != 0:
-                # side where the wall should stay relative to us (+1 left, -1 right)
-                wall_side = GREEN_WALL_SIDE if color > 0 else -GREEN_WALL_SIDE
-                first = MIN_ANGLE if wall_side > 0 else MAX_ANGLE
-            else:
-                # Fallback Lidar: the front goes to the freest, where the wall must stay relative to us (+1 left, -1 right)
-                lidar_m = np.asarray(lidar_m, dtype=np.float32)
-                half = len(lidar_m) // 2
-                right = lidar_m[:half]
-                left = lidar_m[half:]
-                right = right[np.isfinite(right) & (right > 0)]
-                left = left[np.isfinite(left) & (left > 0)]
-                r_free = float(np.mean(right)) if right.size else 0.0
-                l_free = float(np.mean(left)) if left.size else 0.0
-                first = MAX_ANGLE if l_free > r_free else MIN_ANGLE
-            second = MIN_ANGLE if first == MAX_ANGLE else MAX_ANGLE
-            return [(first, back, CRASH_FRONT_BACK_TIME),
-                    (second, fwd, CRASH_FRONT_REALIGN_TIME)]
+            go, other = (STEER_LEFT, STEER_RIGHT) if self.exit_side(lidar_m) > 0 else (STEER_RIGHT, STEER_LEFT)
+            return [(other, 0, pause),
+                    (other, back, CRASH_FRONT_BACK_TIME),
+                    (go, 0, pause),
+                    (go, fwd, CRASH_FRONT_REALIGN_TIME)]
 
         return []
 
+    def exit_side(self, lidar_m) -> int:
+        """Side to go to after a front crash: +1 = left, -1 = right."""
+        color = self.wall_color_at_crash
+        if color != 0:
+            # The wall in front must end up on its own side, so the car goes to the other side
+            wall_side = GREEN_WALL_SIDE if color > 0 else -GREEN_WALL_SIDE
+            return -wall_side
+        # Unknown color: go to the freest side (first half of the Lidar = right, second half = left)
+        lidar_m = np.asarray(lidar_m, dtype=np.float32)
+        half = len(lidar_m) // 2
+        right, left = lidar_m[:half], lidar_m[half:]
+        right = right[np.isfinite(right) & (right > 0)]
+        left = left[np.isfinite(left) & (left > 0)]
+        r_free = float(np.mean(right)) if right.size else 0.0
+        l_free = float(np.mean(left)) if left.size else 0.0
+        return 1 if l_free > r_free else -1
 
     def start_maneuver(self, zone, lidar_m):
         now = time.time()
@@ -319,19 +334,20 @@ class Car:
 
         direction, speed, duration = self.maneuver[self.maneuver_step]
 
-        # TOF security
-        if speed < 0 and self.tof.distance < TOF_REAR_STOP:
-            self.log.info("Obstacle detected by ToF")
+        if speed < 0 and (self.tof is None or self.tof.distance < TOF_REAR_STOP):
+            self.log.warning("Maneuver stopped: rear ToF unavailable or obstacle behind")
             self.end_maneuver()
             return 0, 0
 
         if now - self.step_start > duration:
             self.maneuver_step += 1
             if self.maneuver_step >= len(self.maneuver):
+                self.log.info("Maneuver finished")
                 self.end_maneuver()
                 return 0, 0
             self.step_start = now
-            direction, speed, _ = self.maneuver[self.maneuver_step]
+            # The new step is applied at the next call, after the ToF check
+            return self.maneuver[self.maneuver_step][0], 0
         return direction, speed
 
     """
