@@ -25,7 +25,6 @@ from high_level.autotech_back_constant import (
 from programs.car import Car, Crashcar
 
 LOG_PERIOD = 0.2
-MANEUVER_HOLD_TIME = 1.0  # the crash must last this long before the car moves (time to take your hands off)
 MANEUVER_PERIOD = 0.02  # period of the maneuver loop
 # Lidar calibration only:
 # MEASURE_SAMPLES = 50  # number of different Lidar scans in one measure
@@ -150,15 +149,19 @@ class Test_recule(Program):
         return self.lidar_ready()
 
     def main(self) -> None:
-        has_lidar = self.wait_sensors()
-        if not self.running:
-            return
-        if has_lidar:
-            self.log.info("CRASH_TEST: Lidar found, maneuver test")
-            self.main_maneuver()
-        else:
-            self.log.info("CRASH_TEST: no Lidar, camera calibration")
-            self.main_camera()
+        try:
+            has_lidar = self.wait_sensors()
+            if not self.running:
+                return
+            if has_lidar:
+                self.log.info("CRASH_TEST: Lidar found, maneuver test")
+                self.main_maneuver()
+            else:
+                self.log.info("CRASH_TEST: no Lidar, camera calibration")
+                self.main_camera()
+        finally:
+            # The program is stopped, so one press is enough to start it again
+            self.running = False
 
     def main_maneuver(self) -> None:
         """
@@ -174,18 +177,13 @@ class Test_recule(Program):
                 self.log.warning("MANEUVER_TEST: no rear ToF, maneuvers with reverse will be stopped")
             self.log.info("MANEUVER_TEST: car stopped, waiting for a crash")
 
-            # 1. Wait for a crash that lasts MANEUVER_HOLD_TIME
-            crash_start = None
+            # 1. Wait for a crash (declared by Crashcar after CRASH_CONSECUTIVE_DETECTIONS detections in a row)
             while True:
                 if not self.running:
                     return
                 lidar_m = np.asarray(self.lidar.r_distance, dtype=np.float32) / 1000
                 self.crash_car.update(lidar_m)
-                if not self.crash_car.crashed:
-                    crash_start = None
-                elif crash_start is None:
-                    crash_start = time.time()
-                elif time.time() - crash_start >= MANEUVER_HOLD_TIME:
+                if self.crash_car.crashed:
                     break
                 time.sleep(CRASH_DETECTION_PERIOD)
 
