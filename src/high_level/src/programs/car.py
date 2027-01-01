@@ -73,7 +73,7 @@ class Crashcar :
         "y_min": -(BOX_HALF_WIDTH + CRASH_MARGIN), "y_max": -ZONE_FRONT_HALF_WIDTH,
     }
     ZONE_2 = {  # Front
-        "x_min": X_WHEELS + 0.03, "x_max": BOX_FRONT_X + CRASH_MARGIN + 0.05,
+        "x_min": X_WHEELS + 0.03, "x_max": BOX_FRONT_X + CRASH_MARGIN,
         "y_min": -ZONE_FRONT_HALF_WIDTH, "y_max": ZONE_FRONT_HALF_WIDTH,
     }
     ZONE_3 = {  # Front left corner (wheel)
