@@ -8,12 +8,6 @@ from high_level.autotech_constant import FOV_DEG
 from high_level.autotech_back_constant import (
     LIDAR_N_RAYS,
     CRASH_DETECTION_PERIOD,
-    CRASH_CONSECUTIVE_DETECTIONS,
-    LIMIT_CRASH_RATIO_ZONE0,
-    LIMIT_CRASH_RATIO_ZONE1,
-    LIMIT_CRASH_RATIO_ZONE2,
-    LIMIT_CRASH_RATIO_ZONE3,
-    LIMIT_CRASH_RATIO_ZONE4,
     BOX_FRONT_X,
     BOX_HALF_WIDTH,
     CRASH_MARGIN,
@@ -28,13 +22,8 @@ from high_level.autotech_back_constant import (
 from programs.car import Crashcar
 
 LOG_PERIOD = 0.2
-LIMITS = (
-    LIMIT_CRASH_RATIO_ZONE0,
-    LIMIT_CRASH_RATIO_ZONE1,
-    LIMIT_CRASH_RATIO_ZONE2,
-    LIMIT_CRASH_RATIO_ZONE3,
-    LIMIT_CRASH_RATIO_ZONE4,
-)
+MEASURE_SAMPLES = 50  # number of different Lidar scans in one measure
+MEASURE_MAX_STD = 0.05  # above, the car or the wall probably moved during the measure
 
 
 class CameraZones:
@@ -158,29 +147,50 @@ class Test_recule(Program):
             self.crash_car._rays_per_zone.astype(int).tolist(),
         )
 
-        consecutive = 0
-        last_log = 0.0
+        samples = []
+        previous = None
+        measure = 0
+        last_warning = time.time()
+        last_scan = time.time()
         while self.running:
             try:
                 lidar_m = np.asarray(self.lidar.r_distance, dtype=np.float32) / 1000
-                detected, zone = self.crash_car.detect(lidar_m)
-                consecutive = consecutive + 1 if detected else 0
-                crashed = consecutive >= CRASH_CONSECUTIVE_DETECTIONS
+                # The loop can be faster than the Lidar: do not count the same scan twice
+                if previous is None or not np.array_equal(lidar_m, previous, equal_nan=True):
+                    previous = lidar_m
+                    last_scan = time.time()
+                    if lidar_m.size == LIDAR_N_RAYS:
+                        self.crash_car.detect(lidar_m)
+                        samples.append(self.crash_car.last_ratios.copy())
+                    else:
+                        self.log.warning(f"CRASH_TEST: Lidar size {lidar_m.size} != {LIDAR_N_RAYS}")
+                elif time.time() - last_scan > 2 and time.time() - last_warning > 2:
+                    last_warning = time.time()
+                    self.log.warning("CRASH_TEST: no new Lidar scan")
 
-                now = time.time()
-                if now - last_log >= LOG_PERIOD:
-                    last_log = now
-                    zones = " ".join(
-                        f"z{i}={r:.2f}{'*' if r > lim else ' '}"
-                        for i, (r, lim) in enumerate(zip(self.crash_car.last_ratios, LIMITS))
-                    )
-                    self.log.info(
-                        f"CRASH_TEST {zones} | detected={detected} zone={zone} "
-                        f"consecutive={consecutive} crashed={crashed}"
-                    )
+                if len(samples) >= MEASURE_SAMPLES:
+                    measure += 1
+                    self.log_measure(measure, np.array(samples))
+                    samples = []
             except Exception as e:
                 self.log.error(f"CRASH_TEST error: {e}")
             time.sleep(CRASH_DETECTION_PERIOD)
+
+    def log_measure(self, measure: int, samples: np.ndarray) -> None:
+        """Log mean, std and min/max of one measure (one row per scan, one column per zone)."""
+        mean = samples.mean(axis=0)
+        std = samples.std(axis=0)
+        scores = np.array([self.crash_car.front_score(s) for s in samples])
+        detections = [self.crash_car.classify(s) for s in samples]
+        crash_rate = np.mean([z is not None for z in detections])
+
+        zones = " ".join(f"z{i}={m:.3f}+-{s:.3f}" for i, (m, s) in enumerate(zip(mean, std)))
+        unstable = " UNSTABLE, do not use" if std.max() > MEASURE_MAX_STD else ""
+        self.log.info(
+            f"CRASH_TEST #{measure} {zones} | "
+            f"front={scores.mean():.3f}+-{scores.std():.3f} [{scores.min():.3f}, {scores.max():.3f}] | "
+            f"zone={self.crash_car.classify(mean)} crash_scans={crash_rate:.0%}{unstable}"
+        )
 
     def main_camera(self) -> None:
         previous = None
