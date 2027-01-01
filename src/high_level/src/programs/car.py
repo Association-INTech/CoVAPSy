@@ -39,10 +39,9 @@ from high_level.autotech_back_constant import (
     X_WHEELS,
     ZONE_FRONT_HALF_WIDTH,
     LIMIT_CRASH_RATIO_ZONE0,
-    LIMIT_CRASH_RATIO_ZONE1,
-    LIMIT_CRASH_RATIO_ZONE2,
-    LIMIT_CRASH_RATIO_ZONE3,
     LIMIT_CRASH_RATIO_ZONE4,
+    LIMIT_CRASH_SCORE_FRONT,
+    LIMIT_CRASH_BALANCE,
     CRASH_SIDE_SPEED,
     CRASH_SIDE_STEER_TIME,
     CRASH_SIDE_STRAIGHT_TIME,
@@ -117,6 +116,7 @@ class Crashcar :
         self._ymin = np.array([z["y_min"] for z in self.ZONES])[:, None]
         self._ymax = np.array([z["y_max"] for z in self.ZONES])[:, None]
         self.last_ratios = np.zeros(len(self.ZONES))
+        self.consecutive = 0
 
     def detect(self, lidar_m: np.ndarray):
         r = np.asarray(lidar_m, dtype=np.float32)
@@ -134,43 +134,62 @@ class Crashcar :
         ratios = inside.sum(axis=1) / np.maximum(self._rays_per_zone, 1)
         self.last_ratios = ratios
 
-        if ratios[2] > LIMIT_CRASH_RATIO_ZONE2 :
-            return True, 2
+        zone = self.classify(ratios)
+        return zone is not None, zone
 
-        if ratios[0] > LIMIT_CRASH_RATIO_ZONE0 :
-            return True, 0
-        
-        if ratios[4] > LIMIT_CRASH_RATIO_ZONE4 :
-            return True, 4
+    @staticmethod
+    def front_score(ratios) -> float:
+        """Total occupancy of the three front zones (right corner, front, left corner)."""
+        return float(ratios[1] + ratios[2] + ratios[3])
 
-        if ratios[1] > LIMIT_CRASH_RATIO_ZONE1 :
-            return True, 1
+    @staticmethod
+    def classify(ratios):
+        """Return the crash zone (0 to 4), or None if there is no crash."""
+        # Sides: the ratio of the zone alone is enough
+        right = ratios[0] > LIMIT_CRASH_RATIO_ZONE0
+        left = ratios[4] > LIMIT_CRASH_RATIO_ZONE4
+        if right or left:
+            return 0 if ratios[0] >= ratios[4] else 4
 
-        if ratios[3] > LIMIT_CRASH_RATIO_ZONE3 :
-            return True, 3
-        
-        return False, None
+        # Front: a wall is spread over zones 1, 2 and 3 depending on its angle, so the sum tells if there is a crash
+        if Crashcar.front_score(ratios) <= LIMIT_CRASH_SCORE_FRONT:
+            return None
 
+        # and the left/right balance tells in which zone
+        balance = ratios[3] - ratios[1]
+        if balance > LIMIT_CRASH_BALANCE:
+            return 3
+        if balance < -LIMIT_CRASH_BALANCE:
+            return 1
+        return 2
+
+    def update(self, lidar_m) -> None:
+        """Analyse one scan and update crashed / crash_zone (also used by test_recule)."""
+        try:
+            detected, zone = self.detect(lidar_m)
+        except Exception as e:
+            self.log.error(f"Crash detection error: {e}")
+            detected, zone = False, None
+        # A crash is only declared after CRASH_CONSECUTIVE_DETECTIONS detections in a row (filters the Lidar noise)
+        self.consecutive = self.consecutive + 1 if detected else 0
+        if self.consecutive >= CRASH_CONSECUTIVE_DETECTIONS:
+            self.crash_zone = zone
+            self.crashed = True
+        else:
+            self.crash_zone = None
+            self.crashed = False
 
     def has_Crashed(self) -> None:
         while self.server.lidar is None:
             self.log.debug("Lidar not yet ready for crash detection")
             time.sleep(0.1)
-        consecutive = 0
         while True:
             try:
-                detected, zone = self.detect(np.asarray(self.server.lidar.r_distance) / 1000)
+                lidar_m = np.asarray(self.server.lidar.r_distance) / 1000
             except Exception as e:
-                self.log.error(f"Crash detection error: {e}")
-                detected, zone = False, None
-            # A crash is only declared after CRASH_CONSECUTIVE_DETECTIONS detections in a row (filters the Lidar noise)
-            consecutive = consecutive + 1 if detected else 0
-            if consecutive >= CRASH_CONSECUTIVE_DETECTIONS:
-                self.crash_zone = zone
-                self.crashed = True
-            else:
-                self.crash_zone = None
-                self.crashed = False
+                self.log.error(f"Lidar read error: {e}")
+                lidar_m = np.empty(0)  # wrong size: counted as no detection
+            self.update(lidar_m)
             time.sleep(CRASH_DETECTION_PERIOD)  # time between two crash detections
 
 

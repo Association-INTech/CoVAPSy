@@ -8,6 +8,9 @@ from high_level.autotech_constant import FOV_DEG
 from high_level.autotech_back_constant import (
     LIDAR_N_RAYS,
     CRASH_DETECTION_PERIOD,
+    LIMIT_CRASH_RATIO_ZONE0,
+    LIMIT_CRASH_RATIO_ZONE4,
+    LIMIT_CRASH_SCORE_FRONT,
     BOX_FRONT_X,
     BOX_HALF_WIDTH,
     CRASH_MARGIN,
@@ -22,8 +25,12 @@ from high_level.autotech_back_constant import (
 from programs.car import Crashcar
 
 LOG_PERIOD = 0.2
-MEASURE_SAMPLES = 50  # number of different Lidar scans in one measure
-MEASURE_MAX_STD = 0.05  # above, the car or the wall probably moved during the measure
+STATUS_PERIOD = 1.0  # time between two status lines of the crash test
+# Lidar calibration only:
+# MEASURE_SAMPLES = 50  # number of different Lidar scans in one measure
+# MEASURE_MAX_STD = 0.05  # above, the car or the wall probably moved during the measure
+
+ZONE_NAMES = ("right side", "front right corner", "front", "front left corner", "left side")
 
 
 class CameraZones:
@@ -134,66 +141,111 @@ class Test_recule(Program):
         if not self.running:
             return
         if has_lidar:
-            self.log.info("CRASH_TEST: Lidar found, Lidar calibration")
+            self.log.info("CRASH_TEST: Lidar found, crash detection test")
             self.main_lidar()
         else:
             self.log.info("CRASH_TEST: no Lidar, camera calibration")
             self.main_camera()
 
     def main_lidar(self) -> None:
+        """Test the crash detection of car.py (same code as in race). The car never moves."""
         self.crash_car = Crashcar(LIDAR_N_RAYS, np.deg2rad(FOV_DEG), self.server)
-        self.log.info(
-            "CRASH_TEST: car stopped, rays per zone = %s",
-            self.crash_car._rays_per_zone.astype(int).tolist(),
-        )
+        self.log.info("CRASH_TEST: car stopped, waiting for a crash")
 
-        samples = []
-        zones = []
-        previous = None
-        measure = 0
-        last_warning = time.time()
-        last_scan = time.time()
+        previous_zone = None
+        last_log = 0.0
         while self.running:
             try:
-                lidar_m = np.asarray(self.lidar.r_distance, dtype=np.float32) / 1000
-                # The loop can be faster than the Lidar: do not count the same scan twice
-                if previous is None or not np.array_equal(lidar_m, previous, equal_nan=True):
-                    previous = lidar_m
-                    last_scan = time.time()
-                    if lidar_m.size == LIDAR_N_RAYS:
-                        _, zone = self.crash_car.detect(lidar_m)
-                        samples.append(self.crash_car.last_ratios.copy())
-                        zones.append(zone)
-                    else:
-                        self.log.warning(f"CRASH_TEST: Lidar size {lidar_m.size} != {LIDAR_N_RAYS}")
-                elif time.time() - last_scan > 2 and time.time() - last_warning > 2:
-                    last_warning = time.time()
-                    self.log.warning("CRASH_TEST: no new Lidar scan")
+                self.crash_car.update(np.asarray(self.lidar.r_distance, dtype=np.float32) / 1000)
+                zone = self.crash_car.crash_zone
 
-                if len(samples) >= MEASURE_SAMPLES:
-                    measure += 1
-                    self.log_measure(measure, np.array(samples), zones)
-                    samples = []
-                    zones = []
+                # Start and end of a crash are logged at once, a change of zone at most every LOG_PERIOD
+                start_or_end = (zone is None) != (previous_zone is None)
+                if start_or_end or (zone != previous_zone and time.time() - last_log >= LOG_PERIOD):
+                    if zone is None:
+                        self.log.info(f"CRASH_TEST: crash ended | {self.describe()}")
+                    else:
+                        self.log.warning(
+                            f"CRASH_TEST: CRASH zone={zone} ({ZONE_NAMES[zone]}) | {self.describe()}"
+                        )
+                    previous_zone = zone
+                    last_log = time.time()
+                elif time.time() - last_log >= STATUS_PERIOD:
+                    last_log = time.time()
+                    state = "no crash" if zone is None else f"crash zone={zone} ({ZONE_NAMES[zone]})"
+                    self.log.info(f"CRASH_TEST: {state} | {self.describe()}")
             except Exception as e:
                 self.log.error(f"CRASH_TEST error: {e}")
             time.sleep(CRASH_DETECTION_PERIOD)
 
-    def log_measure(self, measure: int, samples: np.ndarray, zones: list) -> None:
-        """Log mean, std and min/max of one measure (one row per scan, one column per zone)."""
-        mean = samples.mean(axis=0)
-        std = samples.std(axis=0)
-        detected = [z for z in zones if z is not None]
-        crash_rate = len(detected) / len(zones)
-        zone = max(set(detected), key=detected.count) if detected else None
+    def describe(self) -> str:
+        """Values used by the crash rule, with their limits ('*' = limit exceeded)."""
+        r = self.crash_car.last_ratios
+        score = self.crash_car.front_score(r)
 
-        ratios_txt = " ".join(f"z{i}={m:.3f}+-{s:.3f}" for i, (m, s) in enumerate(zip(mean, std)))
-        unstable = " UNSTABLE, do not use" if std.max() > MEASURE_MAX_STD else ""
-        self.log.info(
-            f"CRASH_TEST #{measure} {ratios_txt} | "
-            f"min={samples.min(axis=0).round(3).tolist()} max={samples.max(axis=0).round(3).tolist()} | "
-            f"zone={zone} crash_scans={crash_rate:.0%}{unstable}"
+        def check(value, limit):
+            return f"{value:.2f}/{limit:.2f}{'*' if value > limit else ' '}"
+
+        return (
+            f"right z0={check(r[0], LIMIT_CRASH_RATIO_ZONE0)} "
+            f"left z4={check(r[4], LIMIT_CRASH_RATIO_ZONE4)} "
+            f"front z1+z2+z3={check(score, LIMIT_CRASH_SCORE_FRONT)} "
+            f"(z1={r[1]:.2f} z2={r[2]:.2f} z3={r[3]:.2f}) balance z3-z1={r[3] - r[1]:+.2f}"
         )
+
+    # ---- Lidar calibration (used to choose the limits). To use it again: uncomment this part and the
+    # MEASURE_ constants, then call self.main_lidar_calibration() instead of self.main_lidar() in main()
+
+    # def main_lidar_calibration(self) -> None:
+    #     self.crash_car = Crashcar(LIDAR_N_RAYS, np.deg2rad(FOV_DEG), self.server)
+    #     self.log.info(
+    #         "CRASH_TEST: car stopped, rays per zone = %s",
+    #         self.crash_car._rays_per_zone.astype(int).tolist(),
+    #     )
+    #
+    #     samples = []
+    #     previous = None
+    #     measure = 0
+    #     last_warning = time.time()
+    #     last_scan = time.time()
+    #     while self.running:
+    #         try:
+    #             lidar_m = np.asarray(self.lidar.r_distance, dtype=np.float32) / 1000
+    #             # The loop can be faster than the Lidar: do not count the same scan twice
+    #             if previous is None or not np.array_equal(lidar_m, previous, equal_nan=True):
+    #                 previous = lidar_m
+    #                 last_scan = time.time()
+    #                 if lidar_m.size == LIDAR_N_RAYS:
+    #                     self.crash_car.detect(lidar_m)
+    #                     samples.append(self.crash_car.last_ratios.copy())
+    #                 else:
+    #                     self.log.warning(f"CRASH_TEST: Lidar size {lidar_m.size} != {LIDAR_N_RAYS}")
+    #             elif time.time() - last_scan > 2 and time.time() - last_warning > 2:
+    #                 last_warning = time.time()
+    #                 self.log.warning("CRASH_TEST: no new Lidar scan")
+    #
+    #             if len(samples) >= MEASURE_SAMPLES:
+    #                 measure += 1
+    #                 self.log_measure(measure, np.array(samples))
+    #                 samples = []
+    #         except Exception as e:
+    #             self.log.error(f"CRASH_TEST error: {e}")
+    #         time.sleep(CRASH_DETECTION_PERIOD)
+    #
+    # def log_measure(self, measure: int, samples: np.ndarray) -> None:
+    #     """Log mean, std and min/max of one measure (one row per scan, one column per zone)."""
+    #     mean = samples.mean(axis=0)
+    #     std = samples.std(axis=0)
+    #     detections = [self.crash_car.classify(s) for s in samples]
+    #     crash_rate = np.mean([z is not None for z in detections])
+    #
+    #     zones = " ".join(f"z{i}={m:.3f}+-{s:.3f}" for i, (m, s) in enumerate(zip(mean, std)))
+    #     unstable = " UNSTABLE, do not use" if std.max() > MEASURE_MAX_STD else ""
+    #     self.log.info(
+    #         f"CRASH_TEST #{measure} {zones} | "
+    #         f"min={samples.min(axis=0).round(3).tolist()} max={samples.max(axis=0).round(3).tolist()} | "
+    #         f"zone={self.crash_car.classify(mean)} crash_scans={crash_rate:.0%}{unstable}"
+    #     )
 
     def main_camera(self) -> None:
         previous = None
