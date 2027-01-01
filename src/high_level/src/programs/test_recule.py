@@ -148,6 +148,7 @@ class Test_recule(Program):
         )
 
         samples = []
+        zones = []
         previous = None
         measure = 0
         last_warning = time.time()
@@ -160,8 +161,9 @@ class Test_recule(Program):
                     previous = lidar_m
                     last_scan = time.time()
                     if lidar_m.size == LIDAR_N_RAYS:
-                        self.crash_car.detect(lidar_m)
+                        _, zone = self.crash_car.detect(lidar_m)
                         samples.append(self.crash_car.last_ratios.copy())
+                        zones.append(zone)
                     else:
                         self.log.warning(f"CRASH_TEST: Lidar size {lidar_m.size} != {LIDAR_N_RAYS}")
                 elif time.time() - last_scan > 2 and time.time() - last_warning > 2:
@@ -170,26 +172,27 @@ class Test_recule(Program):
 
                 if len(samples) >= MEASURE_SAMPLES:
                     measure += 1
-                    self.log_measure(measure, np.array(samples))
+                    self.log_measure(measure, np.array(samples), zones)
                     samples = []
+                    zones = []
             except Exception as e:
                 self.log.error(f"CRASH_TEST error: {e}")
             time.sleep(CRASH_DETECTION_PERIOD)
 
-    def log_measure(self, measure: int, samples: np.ndarray) -> None:
+    def log_measure(self, measure: int, samples: np.ndarray, zones: list) -> None:
         """Log mean, std and min/max of one measure (one row per scan, one column per zone)."""
         mean = samples.mean(axis=0)
         std = samples.std(axis=0)
-        scores = np.array([self.crash_car.front_score(s) for s in samples])
-        detections = [self.crash_car.classify(s) for s in samples]
-        crash_rate = np.mean([z is not None for z in detections])
+        detected = [z for z in zones if z is not None]
+        crash_rate = len(detected) / len(zones)
+        zone = max(set(detected), key=detected.count) if detected else None
 
-        zones = " ".join(f"z{i}={m:.3f}+-{s:.3f}" for i, (m, s) in enumerate(zip(mean, std)))
+        ratios_txt = " ".join(f"z{i}={m:.3f}+-{s:.3f}" for i, (m, s) in enumerate(zip(mean, std)))
         unstable = " UNSTABLE, do not use" if std.max() > MEASURE_MAX_STD else ""
         self.log.info(
-            f"CRASH_TEST #{measure} {zones} | "
-            f"front={scores.mean():.3f}+-{scores.std():.3f} [{scores.min():.3f}, {scores.max():.3f}] | "
-            f"zone={self.crash_car.classify(mean)} crash_scans={crash_rate:.0%}{unstable}"
+            f"CRASH_TEST #{measure} {ratios_txt} | "
+            f"min={samples.min(axis=0).round(3).tolist()} max={samples.max(axis=0).round(3).tolist()} | "
+            f"zone={zone} crash_scans={crash_rate:.0%}{unstable}"
         )
 
     def main_camera(self) -> None:
