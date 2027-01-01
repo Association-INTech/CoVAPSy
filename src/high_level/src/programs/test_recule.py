@@ -25,7 +25,6 @@ from high_level.autotech_back_constant import (
 from programs.car import Crashcar
 
 LOG_PERIOD = 0.2
-STATUS_PERIOD = 1.0  # time between two status lines of the crash test
 # Lidar calibration only:
 # MEASURE_SAMPLES = 50  # number of different Lidar scans in one measure
 # MEASURE_MAX_STD = 0.05  # above, the car or the wall probably moved during the measure
@@ -159,21 +158,14 @@ class Test_recule(Program):
                 self.crash_car.update(np.asarray(self.lidar.r_distance, dtype=np.float32) / 1000)
                 zone = self.crash_car.crash_zone
 
-                # Start and end of a crash are logged at once, a change of zone at most every LOG_PERIOD
-                start_or_end = (zone is None) != (previous_zone is None)
-                if start_or_end or (zone != previous_zone and time.time() - last_log >= LOG_PERIOD):
-                    if zone is None:
-                        self.log.info(f"CRASH_TEST: crash ended | {self.describe()}")
-                    else:
-                        self.log.warning(
-                            f"CRASH_TEST: CRASH zone={zone} ({ZONE_NAMES[zone]}) | {self.describe()}"
-                        )
+                if zone is None:
+                    previous_zone = None
+                elif previous_zone is None or (
+                    zone != previous_zone and time.time() - last_log >= LOG_PERIOD
+                ):
+                    self.log.info(f"CRASH_TEST: CRASH zone={zone} ({ZONE_NAMES[zone]}) | {self.describe()}")
                     previous_zone = zone
                     last_log = time.time()
-                elif time.time() - last_log >= STATUS_PERIOD:
-                    last_log = time.time()
-                    state = "no crash" if zone is None else f"crash zone={zone} ({ZONE_NAMES[zone]})"
-                    self.log.info(f"CRASH_TEST: {state} | {self.describe()}")
             except Exception as e:
                 self.log.error(f"CRASH_TEST error: {e}")
             time.sleep(CRASH_DETECTION_PERIOD)
