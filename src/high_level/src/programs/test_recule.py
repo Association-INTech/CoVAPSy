@@ -173,8 +173,9 @@ class Test_recule(Program):
         try:
             self.crash_car = Crashcar(LIDAR_N_RAYS, np.deg2rad(FOV_DEG), self.server)
             car = Car(None, self.server, input_type="lidar")
-            if car.tof is None:
-                self.log.warning("MANEUVER_TEST: no rear ToF, maneuvers with reverse will be stopped")
+            # ToF broken: uncomment when the rear ToF is repaired
+            # if car.tof is None:
+            #     self.log.warning("MANEUVER_TEST: no rear ToF, maneuvers with reverse will be stopped")
             self.log.info("MANEUVER_TEST: car stopped, waiting for a crash")
 
             # 1. Wait for a crash (declared by Crashcar after CRASH_CONSECUTIVE_DETECTIONS detections in a row)
