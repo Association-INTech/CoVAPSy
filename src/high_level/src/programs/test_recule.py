@@ -126,17 +126,28 @@ class Test_recule(Program):
         arduino = self.server.arduino_I2C
         return float(arduino.current_speed) if arduino is not None else float("nan")
 
+    def lidar_ready(self) -> bool:
+        # r_distance is filled with zeros until the first scan
+        return self.lidar is not None and bool(np.any(self.lidar.r_distance))
+
     def wait_sensors(self) -> bool:
+        """
+        Return True if the Lidar is ready (maneuver test, the camera is optional).
+        Without Lidar, wait for the camera, needed by the camera calibration.
+        """
+        deadline = time.time() + CALIBRATION_LIDAR_WAIT
+        while self.running and not self.lidar_ready() and time.time() < deadline:
+            time.sleep(0.1)
+
         warned = False
-        while self.running and self.camera is None:
+        while self.running and not self.lidar_ready() and self.camera is None:
             if not warned:
-                self.log.warning("CRASH_TEST: camera not ready, start Initialization first")
+                self.log.warning(
+                    "CRASH_TEST: no Lidar and camera not ready, waiting (see the Initialization screen for errors)"
+                )
                 warned = True
             time.sleep(0.1)
-        deadline = time.time() + CALIBRATION_LIDAR_WAIT
-        while self.running and self.lidar is None and time.time() < deadline:
-            time.sleep(0.1)
-        return self.lidar is not None
+        return self.lidar_ready()
 
     def main(self) -> None:
         has_lidar = self.wait_sensors()
