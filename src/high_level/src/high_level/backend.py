@@ -131,7 +131,9 @@ class BackendAPI(Program):
                 "direction": direction,
                 "car_control": prog_name,
                 "program_id": last_ctrl,
-                "tof": self.server.tof.distance,
+                # ToF broken: uncomment when the rear ToF is repaired (and remove the 0.0)
+                # "tof": self.server.tof.distance,
+                "tof": 0.0,
                 "crashed": getattr(self.server.crash_car, "crashed", False),
                 "camera_red_or_green": self.server.camera_red_or_green.is_reverse,
             },
@@ -187,7 +189,9 @@ class BackendAPI(Program):
             "dtype": "int16",
             "unit": "mm",
             "yaw": float(self.lidar_yaw),
-            "tof": float(self.server.tof.distance),
+            # ToF broken: uncomment when the rear ToF is repaired (and remove the 0.0)
+            # "tof": float(self.server.tof.distance),
+            "tof": 0.0,
             "timestamp": time.time(),
             "n": int(r_i16.shape[0]),
         }

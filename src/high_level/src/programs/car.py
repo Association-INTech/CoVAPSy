@@ -334,10 +334,11 @@ class Car:
 
         direction, speed, duration = self.maneuver[self.maneuver_step]
 
-        if speed < 0 and (self.tof is None or self.tof.distance < TOF_REAR_STOP):
-            self.log.warning("Maneuver stopped: rear ToF unavailable or obstacle behind")
-            self.end_maneuver()
-            return 0, 0
+        # ToF broken: uncomment when the rear ToF is repaired
+        # if speed < 0 and (self.tof is None or self.tof.distance < TOF_REAR_STOP):
+        #     self.log.warning("Maneuver stopped: rear ToF unavailable or obstacle behind")
+        #     self.end_maneuver()
+        #     return 0, 0
 
         if now - self.step_start > duration:
             self.maneuver_step += 1
@@ -416,10 +417,11 @@ class Car:
 
     #TODO : implement an actual back function that only relies on camera and not LiDAR
     def back_camera(self):
-        if self.tof is None or self.tof.distance <= 20:
-            self.log.warning("Reverse skipped: rear ToF unavailable or obstacle too close")
-            self.state = 0
-            return 0, 0
+        # ToF broken: uncomment when the rear ToF is repaired
+        # if self.tof is None or self.tof.distance <= 20:
+        #     self.log.warning("Reverse skipped: rear ToF unavailable or obstacle too close")
+        #     self.state = 0
+        #     return 0, 0
 
         self.log.info("Backing up briefly; camera policy will choose the next action")
         self.direction = 0
@@ -428,9 +430,10 @@ class Car:
         deadline = time.monotonic() + 1.0
         try:
             while time.monotonic() < deadline:
-                if self.tof.distance <= 20:
-                    self.log.warning("Reverse stopped: rear obstacle too close")
-                    break
+                # ToF broken: uncomment when the rear ToF is repaired
+                # if self.tof.distance <= 20:
+                #     self.log.warning("Reverse stopped: rear obstacle too close")
+                #     break
                 time.sleep(0.05)
         finally:
             self.stop()
